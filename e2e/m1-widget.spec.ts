@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createEncryptedRoom, installWidget, passwordLogin } from "./support/homeserver";
+import { createEncryptedRoom, installWidget, passwordLogin, TEST_PASS, TEST_USER } from "./support/homeserver";
 
 /**
  * M1 "Stable" verification: a widget runs in an ENCRYPTED room and sends a
@@ -12,7 +12,7 @@ import { createEncryptedRoom, installWidget, passwordLogin } from "./support/hom
  */
 test("widget sends a message through the driver in an encrypted room", async ({ page }) => {
   test.setTimeout(120_000);
-  const s = await passwordLogin("marcade", "marcade");
+  const s = await passwordLogin(TEST_USER, TEST_PASS);
   const roomId = await createEncryptedRoom(s.accessToken, "M1 widget test");
   const widgetUrl = "http://localhost:5273/#widgetId=$matrix_widget_id";
   await installWidget(s.accessToken, roomId, "m1-widget", widgetUrl, "M1 test widget");

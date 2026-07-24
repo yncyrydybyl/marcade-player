@@ -8,6 +8,10 @@
 
 export const HS_BASE = "https://synapse.ess.localhost";
 
+/** Test user (override with MARCADE_TEST_USER; password defaults to the username). */
+export const TEST_USER = process.env.MARCADE_TEST_USER ?? "marcade";
+export const TEST_PASS = process.env.MARCADE_TEST_PASS ?? TEST_USER;
+
 export interface LoginResult {
   accessToken: string;
   userId: string;
