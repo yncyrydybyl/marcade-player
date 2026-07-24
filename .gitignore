@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Rust / WASM build artifacts (matrix-rust-sdk fork)
+target/
+rust_modules/
+**/generated/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+*.log
+
+# Skill tooling used to design this repo (not part of Marcade)
+.agents/
+.claude/
+skills-lock.json
