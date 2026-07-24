@@ -37,6 +37,15 @@ echo "==> 9: second web build (release)"
 set -e
 yarn ubrn:web:build:release
 
+echo "==> 9b: fix invalid 'async public' modifier ordering in generated TS (esbuild rejects it)"
+sed -i -E 's/\basync (public|private|protected|static)\b/\1 async/g' src/generated/*.ts || true
+
+echo "==> 9c: dedupe duplicate top-level fns in wasm-bindgen glue (ES-module syntax error)"
+node dedupe-wasm-glue.mjs src/generated/wasm-bindgen/index.js || true
+
+echo "==> 9d: make duplicate wasm export names unique (spec requires unique exports)"
+node dedupe-wasm-exports.mjs src/generated/wasm-bindgen/index_bg.wasm || true
+
 echo "==> 10: load wasm by URL in index.web.ts"
 [ -f src/index.web.ts ] && sed -i.bak -E "s/index_bg\\.wasm/index_bg.wasm?url/" src/index.web.ts || true
 

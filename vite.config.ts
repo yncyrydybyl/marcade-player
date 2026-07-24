@@ -10,7 +10,8 @@ export default defineConfig({
   plugins: [react(), topLevelAwait()],
   resolve: {
     alias: {
-      "@bindings": fileURLToPath(new URL("./vendor/src/generated", import.meta.url)),
+      // The initialized entry (loads wasm + initializes each crate).
+      "@bindings": fileURLToPath(new URL("./vendor/src/index.web.ts", import.meta.url)),
     },
   },
   test: {

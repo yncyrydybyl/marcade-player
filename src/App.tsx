@@ -9,11 +9,17 @@ import { loadFfi } from "./matrix/ffi";
 
 export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
+  const [error, setError] = useState<string>("");
 
   useEffect(() => {
     loadFfi().then(
       () => setBindings("ready"),
-      () => setBindings("missing"),
+      (e) => {
+        setBindings("missing");
+        setError(String(e?.stack ?? e));
+        // eslint-disable-next-line no-console
+        console.error("loadFfi failed:", e);
+      },
     );
   }, []);
 
@@ -23,10 +29,15 @@ export function App() {
       <p>Standalone Matrix widget player — fallback for clients without widget support.</p>
       <p>
         rust-sdk WASM bindings:{" "}
-        <strong>
+        <strong data-testid="bindings-status">
           {bindings === "loading" ? "checking…" : bindings === "ready" ? "ready" : "not built yet (Step 1)"}
         </strong>
       </p>
+      {error && (
+        <pre data-testid="bindings-error" style={{ whiteSpace: "pre-wrap", fontSize: 12, color: "crimson" }}>
+          {error}
+        </pre>
+      )}
     </main>
   );
 }

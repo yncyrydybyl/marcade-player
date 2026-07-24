@@ -11,3 +11,11 @@ test("app shell renders with bindings status", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Marcade" })).toBeVisible();
   await expect(page.getByText(/rust-sdk WASM bindings:/)).toBeVisible();
 });
+
+test("rust-sdk WASM bindings actually load in the browser", async ({ page }) => {
+  await page.goto("/");
+  // Waits for uniffiInitAsync() to load + initialize the (unoptimized ~53MB) wasm;
+  // proves the trimmed matrix-rust-sdk (Step 1) runs in-browser. Generous timeout
+  // because the unoptimized binary takes ~15-20s to compile in the browser.
+  await expect(page.getByTestId("bindings-status")).toHaveText("ready", { timeout: 60_000 });
+});

@@ -53,22 +53,32 @@ export interface Ffi {
   ): Promise<string>;
 }
 
+/** The initialized bindings entry: init fn + the FFI surface we use. */
+interface BindingsEntry extends Ffi {
+  uniffiInitAsync(): Promise<void>;
+}
+
+let initialized = false;
+
 /**
- * Load the generated bindings. Kept async + injectable so tests can supply a
- * fake and the app can lazy-load the wasm chunk. Until Step 1's bindings exist,
- * this throws with a clear message rather than importing a missing module.
+ * Load + initialize the generated bindings (loads the wasm, initializes each
+ * crate exactly once), then return the FFI surface. Kept async with a variable
+ * specifier so tsc does not statically resolve the alias and vitest/node never
+ * pull the wasm; the app and Playwright load it for real.
  */
 export async function loadFfi(): Promise<Ffi> {
   try {
-    // Path alias `@bindings` → vendor/src/generated (wired in vite/tsconfig once built).
-    // A variable specifier keeps tsc from statically resolving a module that does
-    // not exist until Step 1's bindings build has run.
-    const spec = "@bindings/matrix_sdk_ffi";
-    const mod = (await import(/* @vite-ignore */ spec)) as unknown as Ffi;
+    // Static specifier so Vite resolves the `@bindings` alias and bundles the
+    // wasm as a lazy chunk; the ambient module in src/bindings.d.ts satisfies tsc.
+    const mod = (await import("@bindings")) as unknown as BindingsEntry;
+    if (!initialized) {
+      await mod.uniffiInitAsync();
+      initialized = true;
+    }
     return mod;
   } catch (e) {
     throw new Error(
-      "rust-sdk WASM bindings not built yet — run `yarn --cwd vendor bindings` (Step 1). " +
+      "rust-sdk WASM bindings failed to load — build them with `yarn --cwd vendor bindings` (Step 1). " +
         `Underlying: ${String(e)}`,
     );
   }
