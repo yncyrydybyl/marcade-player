@@ -8,6 +8,28 @@
 
 export const HS_BASE = "https://synapse.ess.localhost";
 
+export interface LoginResult {
+  accessToken: string;
+  userId: string;
+  deviceId: string;
+}
+
+/** MAS-compat password login (test users created with password == username). */
+export async function passwordLogin(user: string, password: string): Promise<LoginResult> {
+  const res = await fetch(`${HS_BASE}/_matrix/client/v3/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "m.login.password",
+      identifier: { type: "m.id.user", user },
+      password,
+    }),
+  });
+  if (!res.ok) throw new Error(`login → ${res.status} ${await res.text()}`);
+  const j = (await res.json()) as { access_token: string; user_id: string; device_id: string };
+  return { accessToken: j.access_token, userId: j.user_id, deviceId: j.device_id };
+}
+
 async function csApi<T>(
   token: string,
   method: string,

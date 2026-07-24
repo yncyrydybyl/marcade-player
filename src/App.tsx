@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { loadFfi } from "./matrix/ffi";
-import { buildClient, startQrLogin, type QrPhase } from "./matrix/login";
+import { buildClient, restoreFromToken, startQrLogin, type QrPhase } from "./matrix/login";
 
 const HOMESERVER = "https://synapse.ess.localhost";
 
@@ -15,6 +15,24 @@ export function App() {
   const [error, setError] = useState<string>("");
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrReady, setQrReady] = useState(false);
+  const [session, setSession] = useState<string>("");
+
+  // TEST-ONLY restore path (ADR 0008 keeps production QR-only): ?restore with
+  // token/user/device in the URL fragment lets the M1 E2E obtain a session.
+  useEffect(() => {
+    if (bindings !== "ready") return;
+    const p = new URLSearchParams(window.location.hash.slice(1));
+    if (!p.get("restore")) return;
+    restoreFromToken({
+      accessToken: p.get("token") ?? "",
+      userId: p.get("user") ?? "",
+      deviceId: p.get("device") ?? "",
+      homeserverUrl: HOMESERVER,
+    }).then(
+      async (client) => setSession(String(await client.userId?.() ?? p.get("user"))),
+      (e) => setError(String((e as Error)?.stack ?? e)),
+    );
+  }, [bindings]);
 
   const login = async () => {
     setError("");
@@ -63,6 +81,11 @@ export function App() {
           </button>{" "}
           <span data-testid="qr-phase">{phase}</span>
           {qrReady && <span data-testid="qr-ready"> — QR ready, scan with an existing device</span>}
+        </p>
+      )}
+      {session && (
+        <p>
+          session restored: <strong data-testid="session-user">{session}</strong>
         </p>
       )}
       {error && (

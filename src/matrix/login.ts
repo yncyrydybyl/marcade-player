@@ -32,7 +32,7 @@ export interface QrLoginCallbacks {
 }
 
 /** Build an unauthenticated client against a homeserver, persisting to IndexedDB. */
-export async function buildClient(homeserverUrl: string): Promise<unknown> {
+export async function buildClient(homeserverUrl: string): Promise<any> {
   const sdk = (await import("@bindings")) as unknown as {
     ClientBuilder: new () => any;
     IndexedDbStoreBuilder: new () => any;
@@ -42,6 +42,35 @@ export async function buildClient(homeserverUrl: string): Promise<unknown> {
     .homeserverUrl(homeserverUrl)
     .indexeddbStore(store);
   return await builder.build();
+}
+
+export interface RestoreSession {
+  accessToken: string;
+  userId: string;
+  deviceId: string;
+  homeserverUrl: string;
+}
+
+/**
+ * TEST FIXTURE: restore a client from an existing access token, bypassing the
+ * QR-login flow. Production login is QR-only (ADR 0008); this exists so the M1
+ * widget-render E2E can verify the driver without the interactive grant dance.
+ */
+export async function restoreFromToken(s: RestoreSession): Promise<any> {
+  const sdk = (await import("@bindings")) as unknown as {
+    SlidingSyncVersion: { Native: unknown; None: unknown };
+  };
+  const client = await buildClient(s.homeserverUrl);
+  await client.restoreSession({
+    accessToken: s.accessToken,
+    refreshToken: undefined,
+    userId: s.userId,
+    deviceId: s.deviceId,
+    homeserverUrl: s.homeserverUrl,
+    oidcData: undefined,
+    slidingSyncVersion: sdk.SlidingSyncVersion.Native,
+  });
+  return client;
 }
 
 const PHASE_BY_TAG: Record<string, QrPhase> = {

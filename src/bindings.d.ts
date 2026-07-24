@@ -21,6 +21,7 @@ declare module "@bindings" {
   export const ClientBuilder: new () => any;
   export const IndexedDbStoreBuilder: new () => any;
   export const GeneratedQrLoginProgress_Tags: Record<string, string>;
+  export const SlidingSyncVersion: { Native: unknown; None: unknown };
   const _default: unknown;
   export default _default;
 }
