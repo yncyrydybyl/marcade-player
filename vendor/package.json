@@ -1,6 +1,9 @@
 {
   "name": "marcade-bindings",
   "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "repository": { "type": "git", "url": "https://github.com/matrix-org/matrix-rust-sdk" },
   "description": "Trimmed matrix-rust-sdk WASM/FFI bindings for Marcade (Apache-2.0; ADR 0005).",
   "scripts": {
     "ubrn:web:build:release": "ubrn build web --config ubrn.config.yaml --release",

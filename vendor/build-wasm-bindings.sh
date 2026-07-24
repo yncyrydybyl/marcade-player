@@ -20,6 +20,10 @@ echo "==> 5: apply uniffi 0.29.4 downgrade patch"
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0001-Downgrade-uniffi-to-0.29.4.patch \
   && echo "    ok" || { echo "    PATCH FAILED"; exit 1; }
 
+echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
+LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs
+grep -q 'recursion_limit' "$LIBRS" || sed -i '1i #![recursion_limit = "512"]' "$LIBRS"
+
 echo "==> 6: remove bindings/wasm from workspace (first pass)"
 sed -i.bak '/bindings\/wasm/d' rust_modules/matrix-rust-sdk/Cargo.toml
 

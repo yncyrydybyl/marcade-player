@@ -1,5 +1,9 @@
 # Marcade rust-sdk WASM bindings build config (ADR 0004/0005).
-# Trimmed feature set + experimental-widgets (the widget driver), vs aurora's full FFI.
+# The widget driver (makeWidgetDriver / generateWebviewUrl) is compiled
+# unconditionally into matrix-sdk-ffi — it is NOT behind a cargo feature — so the
+# trimmed feature set below is sufficient (verified: cargo rejects
+# `experimental-widgets` on matrix-sdk-ffi; aurora builds the driver with exactly
+# these features). See ADR 0005.
 rust:
   repo: https://github.com/matrix-org/matrix-rust-sdk
   ref: 73449f4f57e4185c95ee69cf9f3e41d9a0e0857e
@@ -7,5 +11,5 @@ rust:
 web:
   workspace: true
   manifestPath: rust_modules/matrix-rust-sdk/bindings/wasm/Cargo.toml
-  features: ["native-tls", "js", "indexeddb", "experimental-widgets"]
+  features: ["native-tls", "js", "indexeddb"]
   defaultFeatures: false
