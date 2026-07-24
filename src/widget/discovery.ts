@@ -1,0 +1,76 @@
+/**
+ * Widget discovery from room state / account data (ADR 0007).
+ *
+ * The rust-sdk does not build WidgetSettings from a state event (that path is
+ * "currently unimplemented"), so we parse the widget state events ourselves.
+ * Room widgets live in state events; user widgets live in account data.
+ *
+ * Clean-room from the widget spec; NOT copied from Element Web / aurora (ADR 0009).
+ */
+
+/** Canonical (m.widget) and legacy (im.vector.modular.widgets) state event types. */
+export const WIDGET_STATE_TYPES = [
+  "m.widget",
+  "im.vector.modular.widgets",
+] as const;
+
+/** The account-data event type holding a user's personal widgets. */
+export const USER_WIDGET_ACCOUNT_DATA_TYPE = "m.widgets";
+
+export interface DiscoveredWidget {
+  widgetId: string;
+  /** Raw url with `$placeholders` still present (resolve via template.ts). */
+  rawUrl: string;
+  name?: string;
+  type?: string;
+  /** Whether the widget wants ContentLoad before init (initAfterContentLoad). */
+  waitForIframeLoad: boolean;
+  /** Additional data blob from the widget event (creatorUserId, data, ...). */
+  data?: Record<string, unknown>;
+}
+
+/** Minimal shape of a widget event's content, tolerant of both schemas. */
+interface WidgetContent {
+  url?: string;
+  type?: string;
+  name?: string;
+  waitForIframeLoad?: boolean;
+  data?: Record<string, unknown>;
+  // legacy nesting: some clients wrap the widget under a `widget` key
+  widget?: WidgetContent;
+}
+
+/**
+ * Parse one widget state event's content + its state_key (the widget id) into a
+ * DiscoveredWidget, or null if it carries no url (a redacted/removed widget).
+ */
+export function parseWidgetEvent(
+  stateKey: string,
+  content: unknown,
+): DiscoveredWidget | null {
+  const c = (content ?? {}) as WidgetContent;
+  const w = c.widget ?? c; // unwrap legacy nesting
+  if (!w || typeof w.url !== "string" || w.url.length === 0) {
+    return null; // no url → not an active widget
+  }
+  return {
+    widgetId: stateKey,
+    rawUrl: w.url,
+    name: typeof w.name === "string" ? w.name : undefined,
+    type: typeof w.type === "string" ? w.type : undefined,
+    waitForIframeLoad: w.waitForIframeLoad !== false, // default true
+    data: w.data,
+  };
+}
+
+/** Parse a batch of state events (any of the widget types) into widgets. */
+export function parseRoomWidgets(
+  events: readonly { stateKey: string; content: unknown }[],
+): DiscoveredWidget[] {
+  const out: DiscoveredWidget[] = [];
+  for (const e of events) {
+    const parsed = parseWidgetEvent(e.stateKey, e.content);
+    if (parsed) out.push(parsed);
+  }
+  return out;
+}

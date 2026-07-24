@@ -1,0 +1,47 @@
+#!/bin/bash
+# Marcade rust-sdk WASM bindings build (adapted from aurora's recipe for ref 73449f4).
+# Two-pass ubrn web build; wasm-opt optional (binaryen not required).
+set -uo pipefail
+cd "$(dirname "$0")"
+
+echo "==> 1: clean"
+yarn ubrn:clean || true
+
+echo "==> 2: checkout rust-sdk @ pinned ref"
+yarn ubrn:checkout
+
+echo "==> 3: reset checkout"
+git -C rust_modules/matrix-rust-sdk reset --hard HEAD
+
+echo "==> 4: unshallow (needed for patch context)"
+git -C rust_modules/matrix-rust-sdk fetch --unshallow || git -C rust_modules/matrix-rust-sdk fetch --depth=1000 || true
+
+echo "==> 5: apply uniffi 0.29.4 downgrade patch"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0001-Downgrade-uniffi-to-0.29.4.patch \
+  && echo "    ok" || { echo "    PATCH FAILED"; exit 1; }
+
+echo "==> 6: remove bindings/wasm from workspace (first pass)"
+sed -i.bak '/bindings\/wasm/d' rust_modules/matrix-rust-sdk/Cargo.toml
+
+echo "==> 7: first web build (generates the wasm binding crate)"
+yarn ubrn:web:build:release || echo "    (first pass may warn/err - expected)"
+
+echo "==> 8: add bindings/wasm back to workspace"
+sed -i.bak '/"xtask",/a\    "bindings/wasm",' rust_modules/matrix-rust-sdk/Cargo.toml
+
+echo "==> 9: second web build (release)"
+set -e
+yarn ubrn:web:build:release
+
+echo "==> 10: load wasm by URL in index.web.ts"
+[ -f src/index.web.ts ] && sed -i.bak -E "s/index_bg\\.wasm/index_bg.wasm?url/" src/index.web.ts || true
+
+echo "==> 11: wasm-opt (optional)"
+WASM=src/generated/wasm-bindgen/index_bg.wasm
+if command -v wasm-opt >/dev/null 2>&1 && [ -f "$WASM" ]; then
+  wasm-opt -Oz "$WASM" -o "$WASM.tmp" && mv "$WASM.tmp" "$WASM" && echo "    optimized"
+else
+  echo "    skipped (no wasm-opt or no file)"
+fi
+
+echo "==> done. generated:"; ls -la src/generated 2>/dev/null | head

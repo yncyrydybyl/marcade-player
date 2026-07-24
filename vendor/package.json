@@ -1,0 +1,14 @@
+{
+  "name": "marcade-bindings",
+  "private": true,
+  "description": "Trimmed matrix-rust-sdk WASM/FFI bindings for Marcade (Apache-2.0; ADR 0005).",
+  "scripts": {
+    "ubrn:web:build:release": "ubrn build web --config ubrn.config.yaml --release",
+    "ubrn:checkout": "ubrn checkout --config ubrn.config.yaml",
+    "ubrn:clean": "rm -Rf cpp/ src/generated/ src/index.web.ts*",
+    "bindings": "./build-wasm-bindings.sh"
+  },
+  "devDependencies": {
+    "uniffi-bindgen-react-native": "git+https://github.com/jhugman/uniffi-bindgen-react-native#5c01f3f7025d069aac1dd1fd51ca72bb76fdb243"
+  }
+}
