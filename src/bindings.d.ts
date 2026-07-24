@@ -16,7 +16,11 @@ declare module "@bindings" {
     room: unknown,
     props: unknown,
   ): Promise<string>;
-  // Client / QR-login surface (Step 2) is accessed through the same module.
+  // Client / QR-login surface (Step 2). Loosely typed; the narrow app-facing
+  // shape lives in src/matrix/login.ts.
+  export const ClientBuilder: new () => any;
+  export const IndexedDbStoreBuilder: new () => any;
+  export const GeneratedQrLoginProgress_Tags: Record<string, string>;
   const _default: unknown;
   export default _default;
 }
