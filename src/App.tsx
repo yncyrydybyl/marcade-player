@@ -5,8 +5,11 @@
  * the rust-sdk WASM bindings are present.
  */
 import { useEffect, useState } from "react";
-import { loadFfi } from "./matrix/ffi";
+import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
 import { buildClient, restoreFromToken, startQrLogin, type QrPhase } from "./matrix/login";
+import { getRoomWhenReady, startSync } from "./matrix/room";
+import { resolveWidgetUrl } from "./widget/template";
+import { RoomWidget } from "./widget/RoomWidget";
 
 const HOMESERVER = "https://synapse.ess.localhost";
 
@@ -16,22 +19,46 @@ export function App() {
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrReady, setQrReady] = useState(false);
   const [session, setSession] = useState<string>("");
+  const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string } | null>(null);
 
   // TEST-ONLY restore path (ADR 0008 keeps production QR-only): ?restore with
-  // token/user/device in the URL fragment lets the M1 E2E obtain a session.
+  // token/user/device in the URL fragment lets the M1 E2E obtain a session, and
+  // optional roomId+widgetUrl renders a widget in that room through the driver.
   useEffect(() => {
     if (bindings !== "ready") return;
     const p = new URLSearchParams(window.location.hash.slice(1));
     if (!p.get("restore")) return;
-    restoreFromToken({
-      accessToken: p.get("token") ?? "",
-      userId: p.get("user") ?? "",
-      deviceId: p.get("device") ?? "",
-      homeserverUrl: HOMESERVER,
-    }).then(
-      async (client) => setSession(String(await client.userId?.() ?? p.get("user"))),
-      (e) => setError(String((e as Error)?.stack ?? e)),
-    );
+    (async () => {
+      const userId = p.get("user") ?? "";
+      const deviceId = p.get("device") ?? "";
+      const client = await restoreFromToken({
+        accessToken: p.get("token") ?? "",
+        userId,
+        deviceId,
+        homeserverUrl: HOMESERVER,
+      });
+      setSession(String((await client.userId?.()) ?? userId));
+
+      const roomId = p.get("roomId");
+      const widgetUrl = p.get("widgetUrl");
+      if (roomId && widgetUrl) {
+        const ffi = await loadFfi();
+        await startSync(client);
+        const room = await getRoomWhenReady(client, roomId);
+        const widgetId = "m1-widget";
+        const resolved = resolveWidgetUrl(widgetUrl, {
+          widgetId,
+          userId,
+          roomId,
+          deviceId,
+          baseUrl: HOMESERVER,
+        });
+        // Tell the widget our origin so it can target postMessage (parentUrl is
+        // the standard mechanism; matrix-widget-api takes clientOrigin from it).
+        const url = `${resolved}&parentUrl=${encodeURIComponent(window.location.href)}`;
+        setWidget({ ffi, room, widgetId, url });
+      }
+    })().catch((e) => setError(String((e as Error)?.stack ?? e)));
   }, [bindings]);
 
   const login = async () => {
@@ -87,6 +114,9 @@ export function App() {
         <p>
           session restored: <strong data-testid="session-user">{session}</strong>
         </p>
+      )}
+      {widget && (
+        <RoomWidget ffi={widget.ffi} room={widget.room} widgetId={widget.widgetId} resolvedUrl={widget.url} />
       )}
       {error && (
         <pre data-testid="bindings-error" style={{ whiteSpace: "pre-wrap", fontSize: 12, color: "crimson" }}>

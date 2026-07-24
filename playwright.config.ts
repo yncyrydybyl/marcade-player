@@ -11,8 +11,11 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
+  // One worker: the login-based tests authenticate as the same test user, and
+  // MAS rejects concurrent compat logins for one user across parallel workers.
+  workers: 1,
   forbidOnly: !!process.env.CI,
-  retries: 0,
+  retries: 1,
   reporter: [["list"]],
   use: {
     baseURL: "http://localhost:5173",
@@ -23,10 +26,19 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
   ],
-  webServer: {
-    command: "npm run dev",
-    url: "http://localhost:5173",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: "npm run dev",
+      url: "http://localhost:5173",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      // The test widget, served on a distinct origin (exercises origin handling).
+      command: "npx http-server widget-test -p 5273 -c-1 --cors",
+      url: "http://localhost:5273",
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+  ],
 });

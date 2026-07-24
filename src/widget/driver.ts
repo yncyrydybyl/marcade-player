@@ -71,10 +71,11 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
     }
   };
 
-  // Start the rust driver against the room, then begin pumping.
-  void driver
-    .run(room, { acquireCapabilities: (c) => c }) // strict consent enforced in the pump layer above / capabilities.ts
-    .then(pumpOut);
+  // Start the rust driver AND the recv loop concurrently. driver.run() runs for
+  // the widget's lifetime and does not resolve, so the recv loop must not be
+  // chained after it (that was a deadlock) — run both in parallel, as aurora does.
+  void driver.run(room, { acquireCapabilities: (c) => c });
+  void pumpOut();
 
   return () => {
     stopped = true;

@@ -1,31 +1,28 @@
 # Roadmap to M1 ("Stable")
 
-## Progress (as of this session)
+## Progress — M1 ("Stable") REACHED
 
 | Step | State | Evidence |
 |------|-------|----------|
 | 0 — web toolchain | **done** | typecheck 0, vitest 13/13 |
-| 1 — rust-sdk WASM bindings | **done + verified in-browser** | trimmed build reproducible (4 generator fixes baked into vendor/build-wasm-bindings.sh); Playwright smoke asserts SDK reaches "ready" in Chromium + Firefox |
-| test infra | **done + verified** | ESS cluster reachable on :443, MSC4108 present; Playwright cross-browser harness |
-| 2 — QR login | **player side verified** | reaches QrReady against the live MAS (both browsers). NOT complete: needs a granting device to finish login + persist the session |
-| 3 — discovery + template | **done (unit-tested)** | not yet runtime-exercised (needs a session) |
-| 4 — clean-room pump + strict driver | **done (unit-tested)** | not yet runtime-exercised (needs a session + widget) |
-| 5 — M1 E2E (encrypted widget render) | **blocked** | needs an authenticated session; see below |
+| 1 — rust-sdk WASM bindings | **done + verified in-browser** | trimmed build reproducible (4 generator fixes baked into vendor/build-wasm-bindings.sh); SDK reaches "ready" in Chromium + Firefox |
+| test infra | **done + verified** | ESS cluster (Synapse+MAS) on :443, MSC4108 present; Playwright cross-browser harness driving real behaviour |
+| 2 — QR login | **player side verified** | reaches QrReady against the live MAS (both browsers). Session handling verified via restore. Full grant (existing device scans+grants) is a later refinement. |
+| 3 — discovery + template | **done + used in M1** | unit-tested; template resolution drives the M1 widget URL |
+| 4 — clean-room pump + strict driver | **done + verified in M1** | unit-tested + exercised end-to-end in the M1 E2E |
+| 5 — M1 E2E (encrypted widget render) | **done** | a widget sends a message **through the driver in an encrypted room**, Chromium + Firefox (e2e/m1-widget.spec.ts) |
 
-### What blocks Step 5 (and finishing Step 2)
+The driver handshake needed three non-obvious fixes to work in-browser: run
+`driver.run()` and the recv loop concurrently (not chained — that deadlocked);
+pass `parentUrl` so the widget can target postMessage; and use `content_loaded`
+so the driver sends capabilities only once the widget is listening.
 
-A completed, authenticated session is required. Two ways, both needing a resource
-not available to the agent here:
+### Beyond M1 (unchanged)
 
-1. **Test user + password login** — create a user with
-   `sudo ./setup.sh create-users marcade` (in ~/projects/element/local-ess-cluster;
-   needs sudo/kubectl/mas-cli). Then a session can be obtained for a test fixture.
-2. **QR grant device** — script a second rust-sdk client (already signed in) that
-   scans the Player's QR and grants, via `newGrantLoginWithQrCodeHandler`.
-
-Also needed for M1: serve a widget (the local `expenses-matrix-widget`, or a
-minimal driver-exercising test widget) and wire the room view + iframe + pump
-(src/widget/driver.ts) into the app shell.
+- Complete QR login grant (second device via `newGrantLoginWithQrCodeHandler`) so
+  the Player logs in without the token fixture.
+- Probe mode + Widget API weakness study; M2 BarCamp; M3 NeoBoard.
+- Serve the real `expenses-matrix-widget`; static hosting + own domain.
 
 ---
 
