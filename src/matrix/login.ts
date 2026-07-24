@@ -25,10 +25,12 @@ export type QrPhase =
   | "done";
 
 export interface QrLoginCallbacks {
-  /** Called when the QR code is ready to display (the existing device scans it). */
-  onQrReady: (qr: unknown) => void;
+  /** Called with the QR payload bytes to render (the existing device scans it). */
+  onQrReady: (bytes: Uint8Array) => void;
   /** Called on each progress transition. */
   onPhase: (phase: QrPhase) => void;
+  /** Called with the check code the user confirms on the other device (MSC4108). */
+  onCheckCode?: (code: number) => void;
 }
 
 /** Build an unauthenticated client against a homeserver, persisting to IndexedDB. */
@@ -109,7 +111,15 @@ export async function startQrLogin(
       const phase = PHASE_BY_TAG[tag];
       if (phase) cb.onPhase(phase);
       if (tag === "QrReady") {
-        cb.onQrReady(state?.inner?.qrCode ?? state?.qrCode);
+        const qrCode = state?.inner?.qrCode ?? state?.qrCode;
+        // toBytes() is our fork's FFI addition (ADR 0005) — the raw QR payload
+        // to render as an image for the existing device to scan.
+        const bytes = qrCode?.toBytes?.();
+        cb.onQrReady(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []));
+      }
+      if (tag === "WaitingForToken") {
+        const code = state?.inner?.checkCode?.toDigit?.() ?? state?.inner?.checkCode;
+        if (typeof code === "number") cb.onCheckCode?.(code);
       }
     },
   };

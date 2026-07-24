@@ -5,6 +5,7 @@
  * the rust-sdk WASM bindings are present.
  */
 import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
 import { buildClient, restoreFromToken, startQrLogin, type QrPhase } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
@@ -17,7 +18,8 @@ export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
   const [error, setError] = useState<string>("");
   const [phase, setPhase] = useState<QrPhase | "">("");
-  const [qrReady, setQrReady] = useState(false);
+  const [qrImage, setQrImage] = useState<string>("");
+  const [checkCode, setCheckCode] = useState<number | null>(null);
   const [session, setSession] = useState<string>("");
   const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string } | null>(null);
 
@@ -72,7 +74,19 @@ export function App() {
           redirectUri: `${window.location.origin}/callback`,
           clientUri: window.location.origin,
         },
-        { onPhase: setPhase, onQrReady: () => setQrReady(true) },
+        {
+          onPhase: setPhase,
+          onCheckCode: setCheckCode,
+          onQrReady: async (bytes) => {
+            // Render the QR payload bytes (byte mode) as a scannable image.
+            const dataUrl = await QRCode.toDataURL([{ data: bytes, mode: "byte" }], {
+              errorCorrectionLevel: "M",
+              margin: 2,
+              width: 320,
+            });
+            setQrImage(dataUrl);
+          },
+        },
       );
     } catch (e) {
       setError(String((e as Error)?.stack ?? e));
@@ -107,8 +121,19 @@ export function App() {
             Log in with QR code
           </button>{" "}
           <span data-testid="qr-phase">{phase}</span>
-          {qrReady && <span data-testid="qr-ready"> — QR ready, scan with an existing device</span>}
+          {qrImage && <span data-testid="qr-ready"> — scan with Element X on your phone</span>}
         </p>
+      )}
+      {qrImage && (
+        <div>
+          <img data-testid="qr-image" src={qrImage} alt="Login QR code" width={320} height={320} />
+          {checkCode !== null && (
+            <p>
+              Confirm this code on your phone:{" "}
+              <strong data-testid="check-code">{checkCode}</strong>
+            </p>
+          )}
+        </div>
       )}
       {session && (
         <p>
