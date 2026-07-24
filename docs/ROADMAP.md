@@ -1,5 +1,35 @@
 # Roadmap to M1 ("Stable")
 
+## Progress (as of this session)
+
+| Step | State | Evidence |
+|------|-------|----------|
+| 0 — web toolchain | **done** | typecheck 0, vitest 13/13 |
+| 1 — rust-sdk WASM bindings | **done + verified in-browser** | trimmed build reproducible (4 generator fixes baked into vendor/build-wasm-bindings.sh); Playwright smoke asserts SDK reaches "ready" in Chromium + Firefox |
+| test infra | **done + verified** | ESS cluster reachable on :443, MSC4108 present; Playwright cross-browser harness |
+| 2 — QR login | **player side verified** | reaches QrReady against the live MAS (both browsers). NOT complete: needs a granting device to finish login + persist the session |
+| 3 — discovery + template | **done (unit-tested)** | not yet runtime-exercised (needs a session) |
+| 4 — clean-room pump + strict driver | **done (unit-tested)** | not yet runtime-exercised (needs a session + widget) |
+| 5 — M1 E2E (encrypted widget render) | **blocked** | needs an authenticated session; see below |
+
+### What blocks Step 5 (and finishing Step 2)
+
+A completed, authenticated session is required. Two ways, both needing a resource
+not available to the agent here:
+
+1. **Test user + password login** — create a user with
+   `sudo ./setup.sh create-users marcade` (in ~/projects/element/local-ess-cluster;
+   needs sudo/kubectl/mas-cli). Then a session can be obtained for a test fixture.
+2. **QR grant device** — script a second rust-sdk client (already signed in) that
+   scans the Player's QR and grants, via `newGrantLoginWithQrCodeHandler`.
+
+Also needed for M1: serve a widget (the local `expenses-matrix-widget`, or a
+minimal driver-exercising test widget) and wire the room view + iframe + pump
+(src/widget/driver.ts) into the app shell.
+
+---
+
+
 The design (see [CONTEXT.md](../CONTEXT.md) and [docs/adr/](./adr/)) settles the
 *what* and *why*. This is the *how*, ordered by dependency — each step builds on the
 previous one. The goal is **M1 = "Stable"**: `expenses-matrix-widget` running
