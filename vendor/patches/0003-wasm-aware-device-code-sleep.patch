@@ -1,0 +1,16 @@
+diff --git a/crates/matrix-sdk/src/authentication/oauth/mod.rs b/crates/matrix-sdk/src/authentication/oauth/mod.rs
+index a181af492..d1031b04b 100644
+--- a/crates/matrix-sdk/src/authentication/oauth/mod.rs
++++ b/crates/matrix-sdk/src/authentication/oauth/mod.rs
+@@ -1114,7 +1114,10 @@ impl OAuth {
+         let response = OAuthClient::new(client_id)
+             .set_token_uri(token_uri)
+             .exchange_device_access_token(device_authorization_response)
+-            .request_async(self.http_client(), tokio::time::sleep, None)
++            // `tokio::time::sleep` panics on wasm32 (no Tokio time driver); use the
++            // cross-platform sleep (gloo_timers on wasm) so RFC8628 poll-backoff works
++            // in the browser build. Same abstraction the rendezvous channel uses.
++            .request_async(self.http_client(), matrix_sdk_base::sleep::sleep, None)
+             .await?;
+ 
+         self.client.auth_ctx().set_session_tokens(SessionTokens {

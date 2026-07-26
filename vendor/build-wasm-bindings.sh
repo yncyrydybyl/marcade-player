@@ -24,6 +24,14 @@ echo "==> 5a2: expose QrCodeData::to_bytes in the FFI (needed to render the logi
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0002-expose-qrcodedata-to-bytes.patch \
   && echo "    ok" || echo "    to_bytes patch FAILED"
 
+echo "==> 5a3: wasm-aware sleep in RFC8628 device-code exchange (tokio::time::sleep traps on wasm)"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0003-wasm-aware-device-code-sleep.patch \
+  && echo "    ok" || echo "    device-code-sleep patch FAILED"
+
+echo "==> 5a4: surface the real QR-login error across the FFI (Unknown carries detail)"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0004-surface-qr-login-error-detail.patch \
+  && echo "    ok" || echo "    error-detail patch FAILED"
+
 echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
 LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs
 grep -q 'recursion_limit' "$LIBRS" || sed -i '1i #![recursion_limit = "512"]' "$LIBRS"
