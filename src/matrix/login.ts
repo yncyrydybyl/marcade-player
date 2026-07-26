@@ -29,8 +29,20 @@ export interface QrLoginCallbacks {
   onQrReady: (bytes: Uint8Array) => void;
   /** Called on each progress transition. */
   onPhase: (phase: QrPhase) => void;
-  /** Called with the check code the user confirms on the other device (MSC4108). */
-  onCheckCode?: (code: number) => void;
+  /**
+   * Called once the existing device has scanned the QR (phase `qr-scanned`).
+   * In this flow the *existing* device (the phone) displays the 2-digit check
+   * code; the user reads it there and submits it here so we can confirm the
+   * secure channel (MSC4108). `submit` calls the FFI `CheckCodeSender.send`.
+   */
+  onCheckCodeRequired?: (submit: (code: number) => Promise<void>) => void;
+  /**
+   * Called in phase `waiting-for-token` with the RFC8628 device-grant
+   * `user_code`. MAS shows this on the approval screen the existing device
+   * opens; surfacing it here lets the user cross-check the two match before
+   * approving.
+   */
+  onUserCode?: (userCode: string) => void;
 }
 
 /** Build an unauthenticated client against a homeserver, persisting to IndexedDB. */
@@ -117,9 +129,20 @@ export async function startQrLogin(
         const bytes = qrCode?.toBytes?.();
         cb.onQrReady(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []));
       }
+      if (tag === "QrScanned") {
+        // The existing device scanned us and is now showing a check code. It
+        // hands us a CheckCodeSender; the user reads the code off that device
+        // and we send it back to prove the channel is secure.
+        const sender = state?.inner?.checkCodeSender ?? state?.checkCodeSender;
+        if (sender?.send) {
+          cb.onCheckCodeRequired?.((code: number) => sender.send(code));
+        }
+      }
       if (tag === "WaitingForToken") {
-        const code = state?.inner?.checkCode?.toDigit?.() ?? state?.inner?.checkCode;
-        if (typeof code === "number") cb.onCheckCode?.(code);
+        // The device-authorization grant is in flight; MAS may ask the existing
+        // device to confirm this user_code. Surface it so the user can verify.
+        const userCode = state?.inner?.userCode ?? state?.userCode;
+        if (userCode) cb.onUserCode?.(String(userCode));
       }
     },
   };

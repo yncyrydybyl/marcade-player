@@ -1,31 +1,55 @@
 /**
- * Marcade app shell (Step 0). The real flow — QR login (Step 2), room-driven
- * widget discovery (Step 3), and the widget iframe + pump (Step 4) — is wired in
- * as those steps land. For now this renders the entry state and surfaces whether
- * the rust-sdk WASM bindings are present.
+ * Marcade app shell. Once the rust-sdk WASM bindings load, the user signs in via
+ * QR (MSC4108) and lands in a tabbed workspace: their rooms, the app catalog,
+ * and market wishes. Signing in is the entry gate — until then the Rooms tab
+ * hosts the QR login. A TEST-ONLY ?restore path bypasses the grant for e2e.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
 import { buildClient, restoreFromToken, startQrLogin, type QrPhase } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
+import { getSessionInfo, listRooms, type RoomSummary, type SessionInfo } from "./matrix/api";
 import { resolveWidgetUrl } from "./widget/template";
+import type { DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
+import { RoomsTab } from "./tabs/RoomsTab";
+import { AppsTab } from "./tabs/AppsTab";
+import { WishesTab } from "./tabs/WishesTab";
+import "./App.css";
 
-const HOMESERVER = "https://synapse.ess.localhost";
+const HOMESERVER = "https://synapse.ess.test";
+type Tab = "rooms" | "apps" | "wishes";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "rooms", label: "Rooms" },
+  { id: "apps", label: "Apps" },
+  { id: "wishes", label: "Wishes" },
+];
 
 export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
   const [error, setError] = useState<string>("");
+  const [tab, setTab] = useState<Tab>("rooms");
+
+  // Login flow state.
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrImage, setQrImage] = useState<string>("");
-  const [checkCode, setCheckCode] = useState<number | null>(null);
+  const [submitCode, setSubmitCode] = useState<((code: number) => Promise<void>) | null>(null);
+  const [codeInput, setCodeInput] = useState("");
+  const [codeStatus, setCodeStatus] = useState<"" | "sending" | "sent" | "error">("");
+  const [userCode, setUserCode] = useState<string>("");
+  const codeInputRef = useRef<HTMLInputElement>(null);
+  const autoSubmitted = useRef<string>("");
+
+  // Session + workspace state.
+  const [client, setClient] = useState<any>(null);
   const [session, setSession] = useState<string>("");
+  const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
   const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string } | null>(null);
 
-  // TEST-ONLY restore path (ADR 0008 keeps production QR-only): ?restore with
-  // token/user/device in the URL fragment lets the M1 E2E obtain a session, and
-  // optional roomId+widgetUrl renders a widget in that room through the driver.
+  // TEST-ONLY restore path (ADR 0008 keeps production QR-only).
   useEffect(() => {
     if (bindings !== "ready") return;
     const p = new URLSearchParams(window.location.hash.slice(1));
@@ -33,30 +57,23 @@ export function App() {
     (async () => {
       const userId = p.get("user") ?? "";
       const deviceId = p.get("device") ?? "";
-      const client = await restoreFromToken({
+      const c = await restoreFromToken({
         accessToken: p.get("token") ?? "",
         userId,
         deviceId,
         homeserverUrl: HOMESERVER,
       });
-      setSession(String((await client.userId?.()) ?? userId));
+      setSession(String((await c.userId?.()) ?? userId));
+      setClient(c);
 
       const roomId = p.get("roomId");
       const widgetUrl = p.get("widgetUrl");
       if (roomId && widgetUrl) {
         const ffi = await loadFfi();
-        await startSync(client);
-        const room = await getRoomWhenReady(client, roomId);
+        await startSync(c);
+        const room = await getRoomWhenReady(c, roomId);
         const widgetId = "m1-widget";
-        const resolved = resolveWidgetUrl(widgetUrl, {
-          widgetId,
-          userId,
-          roomId,
-          deviceId,
-          baseUrl: HOMESERVER,
-        });
-        // Tell the widget our origin so it can target postMessage (parentUrl is
-        // the standard mechanism; matrix-widget-api takes clientOrigin from it).
+        const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: HOMESERVER });
         const url = `${resolved}&parentUrl=${encodeURIComponent(window.location.href)}`;
         setWidget({ ffi, room, widgetId, url });
       }
@@ -65,20 +82,22 @@ export function App() {
 
   const login = async () => {
     setError("");
+    setUserCode("");
     try {
-      const client = await buildClient(HOMESERVER);
+      const c = await buildClient(HOMESERVER);
       await startQrLogin(
-        client,
+        c,
         {
           clientName: "Marcade",
           redirectUri: `${window.location.origin}/callback`,
-          clientUri: window.location.origin,
+          clientUri:
+            window.location.protocol === "https:" ? window.location.origin : "https://marcade.app",
         },
         {
           onPhase: setPhase,
-          onCheckCode: setCheckCode,
+          onCheckCodeRequired: (submit) => setSubmitCode(() => submit),
+          onUserCode: setUserCode,
           onQrReady: async (bytes) => {
-            // Render the QR payload bytes (byte mode) as a scannable image.
             const dataUrl = await QRCode.toDataURL([{ data: bytes, mode: "byte" }], {
               errorCorrectionLevel: "M",
               margin: 2,
@@ -88,8 +107,18 @@ export function App() {
           },
         },
       );
+      // Grant completed: enter the workspace.
+      setSession(String((await c.userId?.()) ?? ""));
+      setClient(c);
     } catch (e) {
-      setError(String((e as Error)?.stack ?? e));
+      // eslint-disable-next-line no-console
+      console.error("QR login failed:", e);
+      const err = e as any;
+      setError(
+        [err?.name, err?.message, err?.toString?.(), err?.cause && `cause: ${String(err.cause)}`, err?.stack]
+          .filter(Boolean)
+          .join("\n"),
+      );
     }
   };
 
@@ -105,49 +134,250 @@ export function App() {
     );
   }, []);
 
-  return (
-    <main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem", maxWidth: 640 }}>
-      <h1>Marcade</h1>
-      <p>Standalone Matrix widget player — fallback for clients without widget support.</p>
-      <p>
-        rust-sdk WASM bindings:{" "}
-        <strong data-testid="bindings-status">
-          {bindings === "loading" ? "checking…" : bindings === "ready" ? "ready" : "not built yet (Step 1)"}
-        </strong>
+  // Once authenticated, resolve session info and load the room list.
+  const refreshRooms = useCallback(async () => {
+    if (!client || !sessionInfo) return;
+    setRoomsLoading(true);
+    try {
+      setRooms(await listRooms(client, sessionInfo));
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e));
+    } finally {
+      setRoomsLoading(false);
+    }
+  }, [client, sessionInfo]);
+
+  useEffect(() => {
+    if (!client) return;
+    let cancelled = false;
+    (async () => {
+      const info = await getSessionInfo(client, HOMESERVER);
+      if (cancelled) return;
+      setSessionInfo(info);
+      setRoomsLoading(true);
+      await startSync(client).catch(() => {});
+      const rs = await listRooms(client, info).catch(() => []);
+      if (!cancelled) {
+        setRooms(rs);
+        setRoomsLoading(false);
+      }
+    })().catch((e) => setError(String((e as Error)?.message ?? e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
+
+  // Open a discovered widget from a room through the driver.
+  const openWidget = useCallback(
+    async (roomId: string, w: DiscoveredWidget) => {
+      if (!client || !sessionInfo) return;
+      setError("");
+      try {
+        const ffi = await loadFfi();
+        await startSync(client).catch(() => {});
+        const room = await getRoomWhenReady(client, roomId);
+        const resolved = resolveWidgetUrl(w.rawUrl, {
+          widgetId: w.widgetId,
+          userId: sessionInfo.userId,
+          roomId,
+          deviceId: sessionInfo.deviceId,
+          baseUrl: HOMESERVER,
+          clientTheme: "dark",
+        });
+        const url = `${resolved}&parentUrl=${encodeURIComponent(window.location.href)}`;
+        setWidget({ ffi, room, widgetId: w.widgetId, url });
+      } catch (e) {
+        setError(String((e as Error)?.message ?? e));
+      }
+    },
+    [client, sessionInfo],
+  );
+
+  const handleSubmitCode = useCallback(async () => {
+    if (!submitCode) return;
+    if (codeStatus === "sending" || codeStatus === "sent") return;
+    if (codeInput.length === 0) return;
+    setCodeStatus("sending");
+    setError("");
+    try {
+      await submitCode(parseInt(codeInput, 10));
+      setCodeStatus("sent");
+    } catch (e) {
+      setCodeStatus("error");
+      // eslint-disable-next-line no-console
+      console.error("check code / login failed:", e);
+      const err = e as any;
+      setError(
+        [err?.name, err?.message, err?.toString?.(), err?.cause && `cause: ${String(err.cause)}`, err?.stack]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
+  }, [submitCode, codeInput, codeStatus]);
+
+  const codeInputVisible = Boolean(submitCode) && codeStatus !== "sent";
+  useEffect(() => {
+    if (codeInputVisible) codeInputRef.current?.focus();
+  }, [codeInputVisible]);
+  useEffect(() => {
+    if (
+      codeInput.length === 2 &&
+      submitCode &&
+      codeStatus !== "sending" &&
+      codeStatus !== "sent" &&
+      autoSubmitted.current !== codeInput
+    ) {
+      autoSubmitted.current = codeInput;
+      void handleSubmitCode();
+    }
+  }, [codeInput, submitCode, codeStatus, handleSubmitCode]);
+
+  const bindingsLabel =
+    bindings === "loading" ? "checking…" : bindings === "ready" ? "ready" : "not built yet (Step 1)";
+
+  const loginCard = (
+    <div className="mc-card mc-login" data-testid="login-card">
+      <div className="mc-brand">
+        <span className="mc-logo" aria-hidden="true" />
+        <h1 className="mc-title">Welcome to Marcade</h1>
+      </div>
+      <p className="mc-tagline">
+        Sign in with your Matrix account to see your rooms and add collaborative apps.
       </p>
-      {bindings === "ready" && (
-        <p>
-          <button type="button" data-testid="qr-login" onClick={login}>
-            Log in with QR code
-          </button>{" "}
-          <span data-testid="qr-phase">{phase}</span>
-          {qrImage && <span data-testid="qr-ready"> — scan with Element X on your phone</span>}
-        </p>
-      )}
-      {qrImage && (
+
+      {bindings === "ready" ? (
         <div>
-          <img data-testid="qr-image" src={qrImage} alt="Login QR code" width={320} height={320} />
-          {checkCode !== null && (
-            <p>
-              Confirm this code on your phone:{" "}
-              <strong data-testid="check-code">{checkCode}</strong>
+          <button type="button" className="mc-btn mc-btn-primary" data-testid="qr-login" onClick={login}>
+            Log in with QR code
+          </button>
+          <span className="mc-phase" data-testid="qr-phase">
+            {phase}
+          </span>
+          {qrImage && (
+            <p className="mc-hint" data-testid="qr-ready">
+              Scan with Element X on your phone
             </p>
           )}
         </div>
+      ) : (
+        <p className="mc-muted">Loading the Matrix engine…</p>
       )}
-      {session && (
-        <p>
-          session restored: <strong data-testid="session-user">{session}</strong>
-        </p>
+
+      {qrImage && (
+        <div className="mc-qr">
+          <div className="mc-qr-frame">
+            <img data-testid="qr-image" src={qrImage} alt="Login QR code" width={320} height={320} />
+          </div>
+
+          {submitCode && codeStatus !== "sent" && (
+            <div className="mc-block">
+              <p className="mc-block-label">Enter the code shown on your other device:</p>
+              <div className="mc-pin-row">
+                <input
+                  ref={codeInputRef}
+                  className="mc-pin-input"
+                  data-testid="check-code-input"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleSubmitCode();
+                  }}
+                  inputMode="numeric"
+                  maxLength={2}
+                  placeholder="00"
+                />
+                <button
+                  type="button"
+                  className="mc-btn mc-btn-secondary"
+                  data-testid="check-code-submit"
+                  disabled={codeStatus === "sending" || codeInput.length === 0}
+                  onClick={() => void handleSubmitCode()}
+                >
+                  Confirm
+                </button>
+                <span className="mc-code-status" data-testid="check-code-status">
+                  {codeStatus}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {codeStatus === "sent" && (
+            <p className="mc-sent" data-testid="check-code-status">
+              Code sent — completing login…
+            </p>
+          )}
+
+          {userCode && (
+            <div className="mc-usercode" data-testid="user-code">
+              <p>Verify this code matches the one your phone shows, then approve the sign-in there:</p>
+              <strong className="mc-usercode-value">{userCode}</strong>
+            </div>
+          )}
+        </div>
       )}
-      {widget && (
-        <RoomWidget ffi={widget.ffi} room={widget.room} widgetId={widget.widgetId} resolvedUrl={widget.url} />
-      )}
-      {error && (
-        <pre data-testid="bindings-error" style={{ whiteSpace: "pre-wrap", fontSize: 12, color: "crimson" }}>
-          {error}
-        </pre>
-      )}
+    </div>
+  );
+
+  return (
+    <main className="mc-app">
+      <header className="mc-topbar">
+        <div className="mc-brand mc-brand-sm">
+          <span className="mc-logo" aria-hidden="true" />
+          <span className="mc-title mc-title-sm">Marcade</span>
+        </div>
+
+        <nav className="mc-tabs" aria-label="Sections">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`mc-tabbtn ${tab === t.id ? "is-active" : ""}`}
+              data-testid={`tab-${t.id}`}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="mc-topbar-right">
+          <span className={`mc-dot is-${bindings}`} aria-hidden="true" />
+          <span className="mc-bindings" data-testid="bindings-status">
+            {bindingsLabel}
+          </span>
+          {session && (
+            <span className="mc-user" title={session} data-testid="session-user">
+              {session}
+            </span>
+          )}
+        </div>
+      </header>
+
+      <div className="mc-body">
+        {tab === "rooms" &&
+          (client ? (
+            <RoomsTab rooms={rooms} loading={roomsLoading} onRefresh={refreshRooms} onOpen={openWidget} />
+          ) : (
+            loginCard
+          ))}
+
+        {tab === "apps" && <AppsTab session={sessionInfo} rooms={rooms} onAdded={refreshRooms} />}
+
+        {tab === "wishes" && <WishesTab />}
+
+        {widget && (
+          <section className="mc-widget-host">
+            <RoomWidget ffi={widget.ffi} room={widget.room} widgetId={widget.widgetId} resolvedUrl={widget.url} />
+          </section>
+        )}
+
+        {error && (
+          <pre className="mc-error" data-testid="bindings-error">
+            {error}
+          </pre>
+        )}
+      </div>
     </main>
   );
 }

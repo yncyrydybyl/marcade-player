@@ -3,10 +3,10 @@ import { resolveWidgetUrl, substituteWidgetUrl, templateValues } from "./templat
 
 const ctx = {
   widgetId: "w1",
-  userId: "@alice:ess.localhost",
-  roomId: "!room:ess.localhost",
+  userId: "@alice:ess.test",
+  roomId: "!room:ess.test",
   deviceId: "DEV123",
-  baseUrl: "https://synapse.ess.localhost",
+  baseUrl: "https://synapse.ess.test",
 };
 
 describe("substituteWidgetUrl", () => {
@@ -17,10 +17,10 @@ describe("substituteWidgetUrl", () => {
       "&deviceId=$org.matrix.msc3819.matrix_device_id";
     const out = resolveWidgetUrl(raw, ctx);
     expect(out).toContain("widgetId=w1");
-    expect(out).toContain("userId=%40alice%3Aess.localhost"); // url-encoded
+    expect(out).toContain("userId=%40alice%3Aess.test"); // url-encoded
     // encodeURIComponent leaves '!' unescaped (as Element does), only ':' → %3A
-    expect(out).toContain("roomId=!room%3Aess.localhost");
-    expect(out).toContain("baseUrl=https%3A%2F%2Fsynapse.ess.localhost");
+    expect(out).toContain("roomId=!room%3Aess.test");
+    expect(out).toContain("baseUrl=https%3A%2F%2Fsynapse.ess.test");
     expect(out).toContain("deviceId=DEV123");
     expect(out).not.toContain("$matrix");
     expect(out).not.toContain("$org.matrix");
