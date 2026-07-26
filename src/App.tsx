@@ -75,7 +75,7 @@ export function App() {
   const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
-  const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string } | null>(null);
+  const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string; initAfterContentLoad: boolean } | null>(null);
 
   // TEST-ONLY restore path (ADR 0008 keeps production QR-only).
   useEffect(() => {
@@ -103,7 +103,9 @@ export function App() {
         const widgetId = "m1-widget";
         const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: HOMESERVER });
         const url = `${resolved}&parentUrl=${encodeURIComponent(window.location.href)}`;
-        setWidget({ ffi, room, widgetId, url });
+        // Honor the widget's declared waitForIframeLoad (toolkit widgets = false).
+        const initAfterContentLoad = p.get("waitForIframeLoad") !== "false";
+        setWidget({ ffi, room, widgetId, url, initAfterContentLoad });
       }
     })().catch((e) => setError(String((e as Error)?.stack ?? e)));
   }, [bindings]);
@@ -212,7 +214,7 @@ export function App() {
           clientTheme: "dark",
         });
         const url = `${resolved}&parentUrl=${encodeURIComponent(window.location.href)}`;
-        setWidget({ ffi, room, widgetId: w.widgetId, url });
+        setWidget({ ffi, room, widgetId: w.widgetId, url, initAfterContentLoad: w.waitForIframeLoad });
       } catch (e) {
         setError(String((e as Error)?.message ?? e));
       }
@@ -395,7 +397,13 @@ export function App() {
 
         {widget && (
           <section className="mc-widget-host">
-            <RoomWidget ffi={widget.ffi} room={widget.room} widgetId={widget.widgetId} resolvedUrl={widget.url} />
+            <RoomWidget
+              ffi={widget.ffi}
+              room={widget.room}
+              widgetId={widget.widgetId}
+              resolvedUrl={widget.url}
+              initAfterContentLoad={widget.initAfterContentLoad}
+            />
           </section>
         )}
 

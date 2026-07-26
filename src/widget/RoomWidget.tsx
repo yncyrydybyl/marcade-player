@@ -16,6 +16,14 @@ export function RoomWidget(props: {
   room: RoomInterface;
   widgetId: string;
   resolvedUrl: string;
+  /**
+   * Whether to wait for the widget's `content_loaded` before sending
+   * capabilities. Must match the widget's own expectation: the widget-toolkit
+   * (Nordeck: NeoBoard/poll/…) uses `waitForIframeLoad: false` and never sends
+   * content_loaded, so waiting deadlocks the handshake. Defaults to true only
+   * for widgets that declare it (e.g. the m1 test fixture).
+   */
+  initAfterContentLoad?: boolean;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
 
@@ -26,10 +34,10 @@ export function RoomWidget(props: {
       room: props.room,
       widgetId: props.widgetId,
       resolvedUrl: props.resolvedUrl,
-      // true ⇒ the driver waits for the widget's content_loaded before sending
-      // capabilities, so it never arrives before the widget is listening. The
-      // widget sends content_loaded explicitly (widget-test/widget.ts).
-      initAfterContentLoad: true,
+      // Honor the widget's declared waitForIframeLoad. When true the driver waits
+      // for content_loaded before sending capabilities; toolkit widgets set it
+      // false and never send content_loaded (waiting would deadlock the handshake).
+      initAfterContentLoad: props.initAfterContentLoad ?? true,
       iframe: ref.current,
       mode: "strict",
       onTraffic: (dir, msg) => {
