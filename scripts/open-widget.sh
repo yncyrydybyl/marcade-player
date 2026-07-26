@@ -4,7 +4,7 @@
 # Requires the two dev servers running (see below). Usage: ./scripts/open-widget.sh [user]
 set -euo pipefail
 USER="${1:-marcade2}"
-HS="https://synapse.ess.localhost"
+HS="https://synapse.ess.test"
 enc() { python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$1"; }
 
 login=$(curl -sk -X POST "$HS/_matrix/client/v3/login" -H 'Content-Type: application/json' \

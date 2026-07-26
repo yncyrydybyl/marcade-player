@@ -1,12 +1,12 @@
 /**
- * Test-homeserver helpers for the local ESS cluster (Synapse @ https://synapse.ess.localhost).
+ * Test-homeserver helpers for the local ESS cluster (Synapse @ https://synapse.ess.test).
  * Plain Matrix Client-Server API calls used by the M1 E2E fixture: create an
  * encrypted room and install a widget state event. `fetch` with an ignored
  * self-signed CA is handled by Playwright's ignoreHTTPSErrors at the browser
  * layer; for node-side calls we set NODE_TLS_REJECT_UNAUTHORIZED=0 in the runner.
  */
 
-export const HS_BASE = "https://synapse.ess.localhost";
+export const HS_BASE = "https://synapse.ess.test";
 
 /** Test user (override with MARCADE_TEST_USER; password defaults to the username). */
 export const TEST_USER = process.env.MARCADE_TEST_USER ?? "marcade";

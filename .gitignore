@@ -19,6 +19,11 @@ rust_modules/
 .DS_Store
 *.log
 
+# Test artifacts
+e2e/.shots/
+test-results/
+playwright-report/
+
 # Skill tooling used to design this repo (not part of Marcade)
 .agents/
 .claude/

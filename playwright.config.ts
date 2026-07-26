@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * E2E harness for Marcade (Step 5). Runs the app against the local ESS cluster
- * (Synapse + MAS on https://*.ess.localhost, MSC4108 QR login confirmed).
+ * (Synapse + MAS on https://*.ess.test, MSC4108 QR login confirmed).
  *
  * The dev server is started automatically. `ignoreHTTPSErrors` handles the
  * cluster's self-signed CA. Cross-browser: Chromium + Firefox (the M1 "Stable"
