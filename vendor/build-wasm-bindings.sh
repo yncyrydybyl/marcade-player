@@ -32,6 +32,10 @@ echo "==> 5a4: surface the real QR-login error across the FFI (Unknown carries d
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0004-surface-qr-login-error-detail.patch \
   && echo "    ok" || echo "    error-detail patch FAILED"
 
+echo "==> 5a5: url-safe QR device id (avoid '/'+'+' so grant-side GET /devices/{id} matches)"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0005-url-safe-device-id.patch \
+  && echo "    ok" || echo "    url-safe-device-id patch FAILED"
+
 echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
 LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs
 grep -q 'recursion_limit' "$LIBRS" || sed -i '1i #![recursion_limit = "512"]' "$LIBRS"

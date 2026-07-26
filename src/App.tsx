@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
-import { buildClient, restoreFromToken, startQrLogin, type QrPhase } from "./matrix/login";
+import { buildClient, restoreFromToken, startQrLogin, wipeMatrixStores, type QrPhase } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
 import { getSessionInfo, listRooms, type RoomSummary, type SessionInfo } from "./matrix/api";
 import { resolveWidgetUrl } from "./widget/template";
@@ -25,6 +25,34 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "apps", label: "Apps" },
   { id: "wishes", label: "Wishes" },
 ];
+
+/**
+ * Turn a thrown error into a human-readable string for the login UI.
+ *
+ * The rust-sdk FFI errors are non-flat uniffi enums: the JS `Error.message` is
+ * only the variant TAG (e.g. `HumanQrLoginError.Unknown`) and the actual detail
+ * payload lives on a frozen `inner` tuple (patch 0004 makes `Unknown` carry the
+ * Debug repr of the underlying `QRCodeLoginError`). The previous display joined
+ * name/message/stack and so dropped `inner`, hiding the real cause. Read it.
+ */
+export function formatLoginError(e: unknown): string {
+  const err = e as any;
+  const parts: string[] = [];
+  if (err?.message) parts.push(String(err.message));
+  const inner = err?.inner;
+  if (Array.isArray(inner)) {
+    for (const v of inner) {
+      const s = typeof v === "string" ? v : String(v);
+      if (s && !parts.includes(s)) parts.push(s);
+    }
+  } else if (inner != null) {
+    parts.push(String(inner));
+  }
+  if (err?.cause != null) parts.push(`cause: ${String(err.cause)}`);
+  if (parts.length === 0) parts.push(String(err ?? "Unknown error"));
+  if (err?.stack) parts.push(String(err.stack));
+  return parts.join("\n");
+}
 
 export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
@@ -84,6 +112,10 @@ export function App() {
     setError("");
     setUserCode("");
     try {
+      // Start each QR login from a clean crypto store — otherwise a stale Olm
+      // account makes `activate(.., Some(account))` fail with MismatchedAccount
+      // (surfaced as the opaque HumanQrLoginError.Unknown). See wipeMatrixStores.
+      await wipeMatrixStores();
       const c = await buildClient(HOMESERVER);
       await startQrLogin(
         c,
@@ -113,12 +145,7 @@ export function App() {
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error("QR login failed:", e);
-      const err = e as any;
-      setError(
-        [err?.name, err?.message, err?.toString?.(), err?.cause && `cause: ${String(err.cause)}`, err?.stack]
-          .filter(Boolean)
-          .join("\n"),
-      );
+      setError(formatLoginError(e));
     }
   };
 

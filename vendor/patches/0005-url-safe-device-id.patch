@@ -1,0 +1,32 @@
+diff --git a/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs b/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs
+index 7a7cb11dd..c5c8f7bca 100644
+--- a/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs
++++ b/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs
+@@ -69,8 +69,25 @@ async fn finish_login<Q>(
+ 
+     // We want to use the Curve25519 public key for the device ID, so let's generate
+     // a new vodozemac `Account` now.
+-    let account = vodozemac::olm::Account::new();
+-    let public_key = account.identity_keys().curve25519;
++    //
++    // Marcade: the device ID is the Curve25519 public key encoded as *standard*
++    // base64, which can contain `/` and `+`. A `/` in the device ID makes the
++    // existing (granting) device's `GET /_matrix/client/v3/devices/{device_id}`
++    // fail to match the Synapse route (404 `M_UNRECOGNIZED`, since the raw `/`
++    // is read as an extra path segment), so its post-`m.login.success`
++    // `device_exists` poll never returns `Ok(true)`, it never sends the secrets
++    // bundle, and this device hangs forever in `SyncingSecrets`. `+` is accepted
++    // by Synapse but is still URL-fragile across proxies/servers. Reject any key
++    // whose base64 contains those characters so the device ID is always
++    // path-safe. Rejection sampling is cheap (~1 in 4 keys is already clean).
++    let (account, public_key) = loop {
++        let account = vodozemac::olm::Account::new();
++        let public_key = account.identity_keys().curve25519;
++        let encoded = public_key.to_base64();
++        if !encoded.contains('/') && !encoded.contains('+') {
++            break (account, public_key);
++        }
++    };
+     let device_id = public_key;
+ 
+     // Let's tell the OAuth 2.0 authorization server that we want to log in using

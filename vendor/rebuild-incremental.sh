@@ -10,6 +10,10 @@ echo "==> sanity: patch 0003 present in working tree?"
 grep -q "matrix_sdk_base::sleep::sleep" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/authentication/oauth/mod.rs \
   && echo "    ok (wasm-aware sleep)" || { echo "    MISSING — abort"; exit 1; }
 
+echo "==> sanity: patch 0005 present in working tree?"
+grep -q "encoded.contains('/')" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs \
+  && echo "    ok (url-safe device id)" || { echo "    MISSING — abort"; exit 1; }
+
 echo "==> compile (second web build, release)"
 set -e
 yarn ubrn:web:build:release

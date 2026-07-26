@@ -45,17 +45,76 @@ export interface QrLoginCallbacks {
   onUserCode?: (userCode: string) => void;
 }
 
+/**
+ * IndexedDB store name (the rust-sdk derives DB names `{STORE_NAME}::matrix-sdk-*`
+ * from this). Stable so a completed session persists to the same place.
+ */
+const STORE_NAME = "marcade";
+
 /** Build an unauthenticated client against a homeserver, persisting to IndexedDB. */
 export async function buildClient(homeserverUrl: string): Promise<any> {
   const sdk = (await import("@bindings")) as unknown as {
     ClientBuilder: new () => any;
-    IndexedDbStoreBuilder: new () => any;
+    IndexedDbStoreBuilder: new (name: string) => any;
   };
-  const store = new sdk.IndexedDbStoreBuilder();
+  const store = new sdk.IndexedDbStoreBuilder(STORE_NAME);
   const builder = new sdk.ClientBuilder()
     .homeserverUrl(homeserverUrl)
     .indexeddbStore(store);
   return await builder.build();
+}
+
+/**
+ * Delete any persisted Matrix IndexedDB stores (crypto + state) before a fresh
+ * QR login.
+ *
+ * Why this is required: QR login is the *new device* flow. `finish_login`
+ * generates a fresh Curve25519 account and calls `BaseClient::activate(…,
+ * Some(account))` → `OlmMachine::with_store(…, custom_account = Some)`. That
+ * function **rejects a custom account whenever the crypto store already holds
+ * ANY Olm account** (`load_account().is_some() && custom_account.is_some()` →
+ * `CryptoStoreError::MismatchedAccount`), which the SDK surfaces as
+ * `QRCodeLoginError::SessionTokens` and the FFI collapses to the opaque
+ * `HumanQrLoginError.Unknown`. Because Marcade reuses one persistent IndexedDB
+ * store, a leftover account from a previous (failed) attempt or any earlier
+ * crypto init makes every subsequent QR login fail deterministically right
+ * after `whoami`, before the device keys are ever uploaded. Starting each login
+ * from an empty crypto store makes `load_account()` return `None`, the branch
+ * that accepts the freshly generated account.
+ */
+export async function wipeMatrixStores(): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  let names: string[] = [];
+  // `indexedDB.databases()` is available in Chromium (Marcade's target). Fall
+  // back to the known rust-sdk database names if it isn't.
+  if (typeof (indexedDB as any).databases === "function") {
+    try {
+      const dbs = (await (indexedDB as any).databases()) as { name?: string }[];
+      names = dbs.map((d) => d.name).filter((n): n is string => !!n);
+    } catch {
+      /* fall through to the known-name fallback */
+    }
+  }
+  if (names.length === 0) {
+    names = [
+      `${STORE_NAME}::matrix-sdk-crypto`,
+      `${STORE_NAME}::matrix-sdk-crypto-meta`,
+      `${STORE_NAME}::matrix-sdk-state`,
+    ];
+  }
+  await Promise.all(
+    names
+      .filter((n) => n.includes("matrix-sdk"))
+      .map(
+        (n) =>
+          new Promise<void>((resolve) => {
+            const req = indexedDB.deleteDatabase(n);
+            req.onsuccess = () => resolve();
+            req.onerror = () => resolve();
+            req.onblocked = () => resolve();
+          }),
+      ),
+  );
 }
 
 export interface RestoreSession {
