@@ -47,32 +47,56 @@ async function csFetch(s: SessionInfo, path: string, init?: RequestInit): Promis
   });
 }
 
-/** All widget state events currently set in a room. */
-export async function fetchRoomWidgets(s: SessionInfo, roomId: string): Promise<DiscoveredWidget[]> {
+interface StateEvent {
+  type: string;
+  state_key: string;
+  content: Record<string, unknown>;
+}
+
+/** Fetch a room's full state (all state events), or [] on error. */
+async function fetchRoomState(s: SessionInfo, roomId: string): Promise<StateEvent[]> {
   const res = await csFetch(s, `/rooms/${encodeURIComponent(roomId)}/state`);
   if (!res.ok) return [];
-  const events = (await res.json()) as Array<{ type: string; state_key: string; content: unknown }>;
+  return (await res.json()) as StateEvent[];
+}
+
+/** Widget state events set in a room. */
+export async function fetchRoomWidgets(s: SessionInfo, roomId: string): Promise<DiscoveredWidget[]> {
+  return widgetsFromState(await fetchRoomState(s, roomId));
+}
+
+function widgetsFromState(events: StateEvent[]): DiscoveredWidget[] {
   const widgetEvents = events
     .filter((e) => (WIDGET_STATE_TYPES as readonly string[]).includes(e.type))
     .map((e) => ({ stateKey: e.state_key, content: e.content }));
   return parseRoomWidgets(widgetEvents);
 }
 
-/** List the user's rooms (via the synced FFI client) with their widgets. */
-export async function listRooms(client: any, s: SessionInfo): Promise<RoomSummary[]> {
-  const rooms: any[] = client.rooms() ?? [];
-  const summaries = await Promise.all(
-    rooms.map(async (r) => {
-      const id = r.id();
-      const [name, avatarUrl, widgets] = await Promise.all([
-        r.displayName().catch(() => id),
-        r.avatarUrl().catch(() => undefined),
-        fetchRoomWidgets(s, id).catch(() => []),
-      ]);
-      return { id, name: name || id, avatarUrl, widgets };
+/** Derive a display name from a room's state, falling back to alias/id. */
+function nameFromState(events: StateEvent[], roomId: string): string {
+  const name = events.find((e) => e.type === "m.room.name" && e.state_key === "")?.content?.name;
+  if (typeof name === "string" && name.trim()) return name;
+  const alias = events.find((e) => e.type === "m.room.canonical_alias" && e.state_key === "")
+    ?.content?.alias;
+  if (typeof alias === "string" && alias.trim()) return alias;
+  return roomId;
+}
+
+/**
+ * List the user's joined rooms with their widgets, via the CS API
+ * (`/joined_rooms` + per-room state). Independent of sliding-sync timing, so the
+ * list is available immediately after login/restore.
+ */
+export async function listRooms(s: SessionInfo): Promise<RoomSummary[]> {
+  const res = await csFetch(s, `/joined_rooms`);
+  if (!res.ok) return [];
+  const ids = ((await res.json()) as { joined_rooms?: string[] }).joined_rooms ?? [];
+  return Promise.all(
+    ids.map(async (id) => {
+      const state = await fetchRoomState(s, id);
+      return { id, name: nameFromState(state, id), widgets: widgetsFromState(state) };
     }),
   );
-  return summaries;
 }
 
 /** Create a fresh private room, returning its id. */

@@ -166,7 +166,7 @@ export function App() {
     if (!client || !sessionInfo) return;
     setRoomsLoading(true);
     try {
-      setRooms(await listRooms(client, sessionInfo));
+      setRooms(await listRooms(sessionInfo));
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
     } finally {
@@ -182,8 +182,8 @@ export function App() {
       if (cancelled) return;
       setSessionInfo(info);
       setRoomsLoading(true);
-      await startSync(client).catch(() => {});
-      const rs = await listRooms(client, info).catch(() => []);
+      void startSync(client).catch(() => {});
+      const rs = await listRooms(info).catch(() => []);
       if (!cancelled) {
         setRooms(rs);
         setRoomsLoading(false);
