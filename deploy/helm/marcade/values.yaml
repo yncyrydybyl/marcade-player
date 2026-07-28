@@ -1,0 +1,79 @@
+# Default values for the marcade chart. Single dedicated prod env in ns `marcade`.
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+image:
+  # Points at the namespace-local ImageStream via the cluster-internal registry.
+  # The BuildConfig (below) pushes marcade:latest here; the Deployment's
+  # image.openshift.io/triggers annotation resolves this tag to an immutable
+  # digest and rewrites the container image on each successful build.
+  repository: image-registry.openshift-image-registry.svc:5000/marcade/marcade
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# On-cluster image build (house style: BuildConfig Binary source + ImageStream,
+# `oc start-build --from-dir`). No external registry. Set enabled: false if you
+# manage the ImageStream/BuildConfig out of band.
+build:
+  enabled: true
+  # Docker strategy build context is uploaded by `oc start-build --from-dir`.
+  dockerfilePath: Dockerfile
+
+service:
+  type: ClusterIP
+  port: 8080
+
+route:
+  enabled: true
+  host: marcade.datanauten.de
+  # cert-manager openshift-routes plugin — issues + inlines the LE cert.
+  annotations:
+    cert-manager.io/issuer-kind: ClusterIssuer
+    cert-manager.io/issuer-name: letsencrypt
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 192Mi
+
+# SCC-safe: no runAsUser / fsGroup — OpenShift restricted-v2 assigns a random
+# non-root UID in group 0. We only assert non-root + drop privileges.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 15
+  timeoutSeconds: 2
+
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 2
+  periodSeconds: 10
+  timeoutSeconds: 2
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

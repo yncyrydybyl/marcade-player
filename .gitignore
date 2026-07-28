@@ -28,3 +28,6 @@ playwright-report/
 .agents/
 .claude/
 skills-lock.json
+
+# Generated staging dir for `oc start-build --from-dir` (contains dist/)
+deploy/build-context/
