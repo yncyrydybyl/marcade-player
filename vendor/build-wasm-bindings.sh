@@ -65,10 +65,20 @@ node dedupe-wasm-exports.mjs src/generated/wasm-bindgen/index_bg.wasm || true
 echo "==> 10: load wasm by URL in index.web.ts"
 [ -f src/index.web.ts ] && sed -i.bak -E "s/index_bg\\.wasm/index_bg.wasm?url/" src/index.web.ts || true
 
-echo "==> 11: wasm-opt (optional)"
+echo "==> 11: wasm-opt (size optimize + strip DWARF)"
 WASM=src/generated/wasm-bindgen/index_bg.wasm
-if command -v wasm-opt >/dev/null 2>&1 && [ -f "$WASM" ]; then
-  wasm-opt -Oz "$WASM" -o "$WASM.tmp" && mv "$WASM.tmp" "$WASM" && echo "    optimized"
+# Resolve wasm-opt from PATH or the repo's node_modules (binaryen is a dev dep,
+# so this normally runs even when wasm-opt isn't installed globally). Without it
+# the wasm ships unstripped/unoptimized (~53MB vs ~33MB after -Oz).
+WASM_OPT="$(command -v wasm-opt || true)"
+for cand in ./node_modules/.bin/wasm-opt ../node_modules/.bin/wasm-opt; do
+  [ -n "$WASM_OPT" ] && break
+  [ -x "$cand" ] && WASM_OPT="$cand"
+done
+if [ -n "$WASM_OPT" ] && [ -f "$WASM" ]; then
+  before=$(wc -c <"$WASM")
+  "$WASM_OPT" -Oz --strip-debug --strip-dwarf "$WASM" -o "$WASM.tmp" && mv "$WASM.tmp" "$WASM"
+  echo "    optimized: $before -> $(wc -c <"$WASM") bytes"
 else
   echo "    skipped (no wasm-opt or no file)"
 fi
