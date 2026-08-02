@@ -36,6 +36,11 @@ route:
   tls:
     termination: edge
     insecureEdgeTerminationPolicy: Redirect
+  # Additional hostnames served by the SAME Deployment/Service (one Route each).
+  # Empty by default so other releases of this chart are unaffected; set per
+  # release via a values override. Each entry: { name, host, [annotations] }.
+  # `name` must be a DNS-1123 label (it is also the Route object name).
+  extraHosts: []
 
 resources:
   requests:

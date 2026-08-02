@@ -1,0 +1,18 @@
+# Values for the Player release `marcade` (this repo's app) deployed with the
+# marcade static-site chart. The chart defaults already describe the Player
+# (host marcade.datanauten.de, own ImageStream/BuildConfig `marcade`); this file
+# only adds the product domain marcade.app as a second Route on the same
+# Deployment/Service.
+#
+#   helm upgrade --install marcade deploy/helm/marcade \
+#     -f deploy/helm/values.player.yaml -n marcade --server-side=false
+#
+# marcade.app is an apex domain in the inwx dtn10 account, A-pointed at Astra
+# (49.12.21.123) — see dtn10/marcade/deploy/dns/set-records.mjs. First TLS
+# issuance needs the HTTP-01 path-route runbook (Redirect shadows the ACME
+# solver), same as every Redirect route on Astra.
+
+route:
+  extraHosts:
+    - name: marcade-app
+      host: marcade.app

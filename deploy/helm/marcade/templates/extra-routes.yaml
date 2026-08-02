@@ -1,0 +1,25 @@
+{{- if .Values.route.enabled }}
+{{- range $r := .Values.route.extraHosts }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ $r.name }}
+  labels:
+    {{- include "marcade.labels" $ | nindent 4 }}
+  annotations:
+    {{- toYaml (default $.Values.route.annotations $r.annotations) | nindent 4 }}
+spec:
+  host: {{ $r.host | quote }}
+  to:
+    kind: Service
+    name: {{ include "marcade.fullname" $ }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: {{ $.Values.route.tls.termination }}
+    insecureEdgeTerminationPolicy: {{ $.Values.route.tls.insecureEdgeTerminationPolicy }}
+  wildcardPolicy: None
+{{- end }}
+{{- end }}
