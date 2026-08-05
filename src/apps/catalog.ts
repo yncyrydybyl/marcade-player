@@ -121,6 +121,16 @@ export const CATALOG: WidgetApp[] = [
     note: "Self-hosted Spacedeck instance.",
   },
   {
+    id: "expenses",
+    name: "Expenses",
+    tagline: "Split shared expenses, stored end-to-end encrypted in the room.",
+    category: "Productivity",
+    emoji: "🧾",
+    url: "https://expenses.marcade.datanauten.de/#/?widgetId=$matrix_widget_id&userId=$matrix_user_id&roomId=$matrix_room_id&baseUrl=$org.matrix.msc4039.matrix_base_url&deviceId=$org.matrix.msc3819.matrix_device_id",
+    type: "m.custom",
+    note: "Community widget (codeberg.org/matrix-community) — self-hosted at expenses.marcade.datanauten.de; no upstream license.",
+  },
+  {
     id: "custom",
     name: "Custom URL",
     tagline: "Load any widget by pasting its URL.",
