@@ -16,9 +16,8 @@ import { RoomWidget } from "./widget/RoomWidget";
 import { RoomsTab } from "./tabs/RoomsTab";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
+import { HOMESERVER } from "./config";
 import "./App.css";
-
-const HOMESERVER = "https://synapse.ess.test";
 type Tab = "rooms" | "apps" | "wishes";
 const TABS: { id: Tab; label: string }[] = [
   { id: "rooms", label: "Rooms" },
