@@ -146,6 +146,112 @@ export async function restoreFromToken(s: RestoreSession): Promise<any> {
   return client;
 }
 
+/**
+ * Session persistence for reload-survival (G1, ADR 0008).
+ *
+ * The rust-sdk persists crypto + room state to IndexedDB (STORE_NAME), but NOT
+ * the session tokens themselves — `buildClient` comes up unauthenticated and the
+ * SDK only knows who you are after `restoreSession(session)`. So after a
+ * successful QR grant we snapshot `client.session()` (access/refresh tokens,
+ * ids, and the opaque `oidcData` blob needed to refresh MAS tokens) to
+ * localStorage, and on the next app start we restore it against the same
+ * IndexedDB store. Nothing secret beyond the tokens the SDK already holds in
+ * IndexedDB is added; localStorage keeps only what `restoreSession` needs.
+ */
+const SESSION_KEY = "marcade.session.v1";
+
+interface PersistedSession {
+  accessToken: string;
+  refreshToken?: string;
+  userId: string;
+  deviceId: string;
+  homeserverUrl: string;
+  oidcData?: string;
+}
+
+/** Snapshot the authenticated client's session so a reload can restore it. */
+export async function persistSession(client: any): Promise<void> {
+  try {
+    const s = await client.session();
+    const p: PersistedSession = {
+      accessToken: s.accessToken,
+      refreshToken: s.refreshToken ?? undefined,
+      userId: s.userId,
+      deviceId: s.deviceId,
+      homeserverUrl: s.homeserverUrl,
+      oidcData: s.oidcData ?? undefined,
+    };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(p));
+  } catch (e) {
+    // Never block login on a persistence failure (e.g. storage disabled).
+    // eslint-disable-next-line no-console
+    console.warn("could not persist session:", e);
+  }
+}
+
+/** True if there is a persisted session to try restoring (cheap, sync). */
+export function hasPersistedSession(): boolean {
+  try {
+    return localStorage.getItem(SESSION_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Forget the persisted session (on logout, or when restore proves stale). */
+export function clearPersistedSession(): void {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Restore a client from the persisted session, or null if there is nothing to
+ * restore. On any failure the stored session is cleared so the user cleanly
+ * falls back to QR login rather than getting stuck.
+ */
+export async function restorePersistedSession(): Promise<any | null> {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(SESSION_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+
+  let p: PersistedSession;
+  try {
+    p = JSON.parse(raw) as PersistedSession;
+  } catch {
+    clearPersistedSession();
+    return null;
+  }
+
+  try {
+    const sdk = (await import("@bindings")) as unknown as {
+      SlidingSyncVersion: { Native: unknown };
+    };
+    const client = await buildClient(p.homeserverUrl);
+    await client.restoreSession({
+      accessToken: p.accessToken,
+      refreshToken: p.refreshToken,
+      userId: p.userId,
+      deviceId: p.deviceId,
+      homeserverUrl: p.homeserverUrl,
+      oidcData: p.oidcData,
+      slidingSyncVersion: sdk.SlidingSyncVersion.Native,
+    });
+    return client;
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn("session restore failed; clearing persisted session:", e);
+    clearPersistedSession();
+    return null;
+  }
+}
+
 const PHASE_BY_TAG: Record<string, QrPhase> = {
   Starting: "starting",
   QrReady: "qr-ready",
