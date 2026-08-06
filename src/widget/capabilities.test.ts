@@ -1,24 +1,87 @@
 import { describe, expect, it } from "vitest";
-import { negotiateCapabilities } from "./capabilities";
+import {
+  allCapabilityKeys,
+  capabilityKey,
+  filterCapabilities,
+  listRequestedCapabilities,
+  type WidgetCaps,
+} from "./capabilities";
 import { isTrustedOrigin, widgetOrigin } from "./origin";
 
-describe("negotiateCapabilities", () => {
-  const requested = ["m.send.event:m.room.message", "m.read.state", "m.always_on_screen"];
+// A representative structured request mirroring the FFI WidgetCapabilities shape:
+// read a state event + a message event, send a state event with a state key, plus
+// the send-delayed-event flag. Same event type appears in read and send to prove
+// the key is direction-scoped.
+const caps: WidgetCaps = {
+  read: [
+    { tag: "StateWithType", inner: { eventType: "net.nordeck.poll" } },
+    { tag: "MessageLikeWithType", inner: { eventType: "m.room.message" } },
+  ],
+  send: [
+    { tag: "StateWithTypeAndStateKey", inner: { eventType: "net.nordeck.poll", stateKey: "@a:x" } },
+    { tag: "StateWithType", inner: { eventType: "net.nordeck.poll" } },
+  ],
+  requiresClient: true,
+  sendDelayedEvent: true,
+  updateDelayedEvent: false,
+};
 
-  it("strict mode grants only the user-approved subset", async () => {
-    const consent = async () => ["m.read.state"];
-    const d = await negotiateCapabilities(requested, "strict", consent);
-    expect(d.approved).toEqual(["m.read.state"]);
-    expect(d.denied).toEqual(["m.send.event:m.room.message", "m.always_on_screen"]);
+describe("listRequestedCapabilities", () => {
+  it("flattens read/send/flags into labelled, keyed entries", () => {
+    const list = listRequestedCapabilities(caps);
+    const keys = list.map((r) => r.key);
+    expect(keys).toContain("read:state:net.nordeck.poll");
+    expect(keys).toContain("read:msg:m.room.message");
+    expect(keys).toContain("send:state:net.nordeck.poll#@a:x");
+    expect(keys).toContain("send:state:net.nordeck.poll"); // send scoped separately from read
+    expect(keys).toContain("flag:requiresClient");
+    expect(keys).toContain("flag:sendDelayedEvent");
+    expect(keys).not.toContain("flag:updateDelayedEvent"); // false flag omitted
+    expect(list.find((r) => r.key === "read:state:net.nordeck.poll")?.label).toMatch(/^Receive /);
+    expect(list.find((r) => r.key === "send:state:net.nordeck.poll")?.label).toMatch(/^Send /);
   });
 
-  it("probe mode grants everything and denies nothing", async () => {
-    const consent = async () => {
-      throw new Error("consent must not be called in probe mode");
+  it("de-duplicates identical requested entries", () => {
+    const dup: WidgetCaps = {
+      read: [
+        { tag: "StateWithType", inner: { eventType: "m.room.name" } },
+        { tag: "StateWithType", inner: { eventType: "m.room.name" } },
+      ],
     };
-    const d = await negotiateCapabilities(requested, "probe", consent);
-    expect(d.approved).toEqual(requested);
-    expect(d.denied).toEqual([]);
+    expect(listRequestedCapabilities(dup)).toHaveLength(1);
+  });
+});
+
+describe("filterCapabilities (strict enforcement chokepoint)", () => {
+  it("grants only the approved subset and drops the rest", () => {
+    const approved = new Set([
+      capabilityKey("read", caps.read![0]), // read state net.nordeck.poll
+      capabilityKey("flag", "sendDelayedEvent"),
+    ]);
+    const out = filterCapabilities(caps, approved);
+    expect(out.read).toHaveLength(1);
+    expect(out.read![0]).toBe(caps.read![0]); // same instance returned (FFI can lower it)
+    expect(out.send).toHaveLength(0);
+    expect(out.requiresClient).toBe(false); // requested but not approved
+    expect(out.sendDelayedEvent).toBe(true); // approved
+    expect(out.updateDelayedEvent).toBe(false);
+  });
+
+  it("empty approved set denies everything (default strict, no consent yet)", () => {
+    const out = filterCapabilities(caps, new Set());
+    expect(out.read).toHaveLength(0);
+    expect(out.send).toHaveLength(0);
+    expect(out.requiresClient).toBe(false);
+    expect(out.sendDelayedEvent).toBe(false);
+  });
+
+  it("approving all keys is a faithful pass-through of read/send/flags", () => {
+    const out = filterCapabilities(caps, allCapabilityKeys(caps));
+    expect(out.read).toHaveLength(2);
+    expect(out.send).toHaveLength(2);
+    expect(out.requiresClient).toBe(true);
+    expect(out.sendDelayedEvent).toBe(true);
+    expect(out.updateDelayedEvent).toBe(false); // never requested → stays off
   });
 });
 

@@ -13,7 +13,15 @@
 
 import type { Ffi, RoomInterface } from "../matrix/ffi";
 import { isTrustedOrigin, widgetOrigin } from "./origin";
-import type { Mode } from "./capabilities";
+import {
+  filterCapabilities,
+  listRequestedCapabilities,
+  type Mode,
+  type RequestedCapability,
+  type WidgetCaps,
+} from "./capabilities";
+
+const NONE: ReadonlySet<string> = new Set();
 
 export interface WidgetPumpOptions {
   ffi: Ffi;
@@ -24,6 +32,20 @@ export interface WidgetPumpOptions {
   initAfterContentLoad: boolean;
   iframe: HTMLIFrameElement;
   mode: Mode;
+  /**
+   * Capability keys the user has approved (see capabilities.ts). Consulted only
+   * in strict mode. Undefined/empty ⇒ deny all — the correct first-pass state
+   * before consent: the widget's request is captured via
+   * {@link onCapabilitiesRequested}, the UI collects a decision, and the pump is
+   * re-run with the approved set. Ignored in probe mode (grant all, logged).
+   */
+  approved?: ReadonlySet<string>;
+  /**
+   * Fired (synchronously, from the driver's capabilities callback) with the full
+   * list the widget requested, so the UI can present a consent prompt. This is
+   * the ADR-0006 chokepoint's observation hook — enforcement still happens here.
+   */
+  onCapabilitiesRequested?: (requested: RequestedCapability[]) => void;
   /** Called with every message crossing the bridge (for logging / probe mode). */
   onTraffic?: (dir: "in" | "out" | "dropped", msg: unknown) => void;
 }
@@ -71,10 +93,21 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
     }
   };
 
+  // The single ADR-0006 capability chokepoint. The rust FFI calls this
+  // synchronously with the structured WidgetCapabilities the widget requested and
+  // expects the (filtered) same shape back — so consent cannot be awaited here;
+  // strict mode grants only the pre-approved subset, probe mode grants all.
+  const acquireCapabilities = (c: unknown): unknown => {
+    const caps = c as WidgetCaps;
+    opts.onCapabilitiesRequested?.(listRequestedCapabilities(caps));
+    if (mode === "probe") return caps; // grant all, caller logs (post-M1)
+    return filterCapabilities(caps, opts.approved ?? NONE);
+  };
+
   // Start the rust driver AND the recv loop concurrently. driver.run() runs for
   // the widget's lifetime and does not resolve, so the recv loop must not be
   // chained after it (that was a deadlock) — run both in parallel, as aurora does.
-  void driver.run(room, { acquireCapabilities: (c) => c });
+  void driver.run(room, { acquireCapabilities });
   void pumpOut();
 
   return () => {

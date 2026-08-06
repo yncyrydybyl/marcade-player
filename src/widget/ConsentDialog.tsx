@@ -1,0 +1,119 @@
+/**
+ * Strict-mode capability consent (ADR 0006). Shown when a widget requests
+ * capabilities and the user has not yet decided. The user approves a subset;
+ * enforcement happens in the driver via `filterCapabilities` (capabilities.ts) —
+ * this component only collects the decision.
+ */
+import { useMemo, useState } from "react";
+import type { RequestedCapability } from "./capabilities";
+
+const KIND_LABEL: Record<RequestedCapability["kind"], string> = {
+  read: "Receive from the room",
+  send: "Send to the room",
+  flag: "Other",
+};
+const KIND_ORDER: RequestedCapability["kind"][] = ["send", "read", "flag"];
+
+export function ConsentDialog(props: {
+  widgetId: string;
+  requested: readonly RequestedCapability[];
+  onDecision: (approved: Set<string>) => void;
+}) {
+  // Everything starts checked; the user unticks what they want to withhold.
+  const [checked, setChecked] = useState<Set<string>>(
+    () => new Set(props.requested.map((r) => r.key)),
+  );
+
+  const groups = useMemo(() => {
+    const by: Record<string, RequestedCapability[]> = {};
+    for (const r of props.requested) (by[r.kind] ??= []).push(r);
+    return KIND_ORDER.filter((k) => by[k]?.length).map((k) => ({ kind: k, items: by[k] }));
+  }, [props.requested]);
+
+  const toggle = (key: string) =>
+    setChecked((prev) => {
+      const next = new Set(prev);
+      next.has(key) ? next.delete(key) : next.add(key);
+      return next;
+    });
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Widget permissions" style={S.overlay}>
+      <div style={S.card}>
+        <h2 style={S.title}>Allow “{props.widgetId}” to…</h2>
+        <p style={S.subtitle}>
+          This widget is asking for the following permissions in this room. Grant only
+          what you trust; you can decline any of them.
+        </p>
+        <div style={S.scroll}>
+          {groups.map((g) => (
+            <fieldset key={g.kind} style={S.group}>
+              <legend style={S.legend}>{KIND_LABEL[g.kind]}</legend>
+              {g.items.map((r) => (
+                <label key={r.key} style={S.row}>
+                  <input
+                    type="checkbox"
+                    checked={checked.has(r.key)}
+                    onChange={() => toggle(r.key)}
+                  />
+                  <span>{r.label}</span>
+                </label>
+              ))}
+            </fieldset>
+          ))}
+        </div>
+        <div style={S.actions}>
+          <button type="button" onClick={() => props.onDecision(new Set())} style={S.deny}>
+            Deny all
+          </button>
+          <button
+            type="button"
+            onClick={() => props.onDecision(new Set(checked))}
+            style={S.approve}
+          >
+            Allow selected ({checked.size})
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const S: Record<string, React.CSSProperties> = {
+  overlay: {
+    position: "absolute",
+    inset: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "rgba(0,0,0,0.45)",
+    zIndex: 10,
+  },
+  card: {
+    background: "var(--bg, #fff)",
+    color: "var(--fg, #111)",
+    borderRadius: 8,
+    padding: 20,
+    width: "min(520px, 92%)",
+    maxHeight: "90%",
+    display: "flex",
+    flexDirection: "column",
+    boxShadow: "0 8px 32px rgba(0,0,0,0.3)",
+  },
+  title: { margin: "0 0 4px", fontSize: 18 },
+  subtitle: { margin: "0 0 12px", fontSize: 13, opacity: 0.8 },
+  scroll: { overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 12 },
+  group: { border: "1px solid #ccc", borderRadius: 6, padding: "8px 12px", margin: 0 },
+  legend: { fontSize: 12, fontWeight: 600, textTransform: "uppercase", opacity: 0.7 },
+  row: { display: "flex", gap: 8, alignItems: "flex-start", padding: "3px 0", fontSize: 13 },
+  actions: { display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 },
+  deny: { padding: "8px 14px", borderRadius: 6, border: "1px solid #ccc", background: "transparent" },
+  approve: {
+    padding: "8px 14px",
+    borderRadius: 6,
+    border: "none",
+    background: "#2f6fed",
+    color: "#fff",
+    fontWeight: 600,
+  },
+};
