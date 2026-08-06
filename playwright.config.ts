@@ -32,6 +32,11 @@ export default defineConfig({
       url: "http://localhost:5173",
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
+      // The app defaults to the production homeserver (matrix.datanauten.de); the
+      // e2e fixture provisions its session on the local dev cluster, so point the
+      // dev bundle back at it (config.ts reads VITE_HOMESERVER). Must match
+      // e2e/support/homeserver.ts HS_BASE.
+      env: { VITE_HOMESERVER: "https://synapse.ess.test" },
     },
     {
       // The test widget, served on a distinct origin (exercises origin handling).

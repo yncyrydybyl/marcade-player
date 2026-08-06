@@ -1,9 +1,11 @@
 /**
  * Test-homeserver helpers for the local ESS cluster (Synapse @ https://synapse.ess.test).
  * Plain Matrix Client-Server API calls used by the M1 E2E fixture: create an
- * encrypted room and install a widget state event. `fetch` with an ignored
- * self-signed CA is handled by Playwright's ignoreHTTPSErrors at the browser
- * layer; for node-side calls we set NODE_TLS_REJECT_UNAUTHORIZED=0 in the runner.
+ * encrypted room and install a widget state event. The browser trusts the
+ * cluster's self-signed CA via Playwright's `ignoreHTTPSErrors`; these node-side
+ * `fetch` calls trust it via `NODE_EXTRA_CA_CERTS=e2e/support/ess-ca.crt`, set by
+ * the `test:e2e` npm script (Node 25 no longer reads the OS trust store by
+ * default).
  */
 
 export const HS_BASE = "https://synapse.ess.test";

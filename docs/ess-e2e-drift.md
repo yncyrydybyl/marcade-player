@@ -1,0 +1,240 @@
+# ESS E2E drift — `m1-widget` "widget sends a message" regression
+
+_Read-only diagnosis. No app/source code changed; only this findings doc was
+written. Reproduced on `feat/session-restore` (verified failing on pristine
+`main` too, so this is environment/config drift, not a code regression in the
+widget/pump/driver.)_
+
+## TL;DR
+
+`e2e/m1-widget.spec.ts` › "widget sends a message through the driver in an
+encrypted room" fails for **two independent reasons**, both drift:
+
+1. **CA/trust.** Node 25 no longer trusts the OS trust store for `fetch()` by
+   default, so the Node-side fixture (`e2e/support/homeserver.ts`) throws
+   `TypeError: fetch failed — unable to verify the first certificate`
+   (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`) hitting `https://synapse.ess.test`. The
+   ESS CA _is_ in the system store but Node ignores it. The file's own comment
+   claims `NODE_TLS_REJECT_UNAUTHORIZED=0` is "set in the runner" — it is **not
+   set anywhere** (`test:e2e` is a bare `playwright test`).
+
+2. **Homeserver config drift (this is the real "widget never sends" cause).**
+   Commit `84fadbd` (Aug 5, "config: runtime-overridable homeserver (default
+   matrix.datanauten.de)") replaced the hardcoded
+   `const HOMESERVER = "https://synapse.ess.test"` with a resolution chain that
+   **defaults to `https://matrix.datanauten.de`**. Nothing in the e2e path
+   overrides it. The fixture still logs in / creates the room / mints the token
+   on `synapse.ess.test`; the browser app then presents that ess.test token to
+   `matrix.datanauten.de` → **401**. `/joined_rooms` 401s → the app shows "No
+   rooms yet", the `RoomWidget` never mounts, the widget iframe is never created,
+   and `widget-status` is never rendered — hence the 45 s timeout with
+   "element(s) not found". **The widget send is never even attempted; the pump
+   never runs.** This is _not_ a widget/driver/handshake bug (the N1 race is not
+   triggered here).
+
+The ESS cluster itself is healthy (Synapse + MAS both up).
+
+---
+
+## Evidence
+
+### CA/trust, reproduced
+
+```
+# default Node 25
+node -e "fetch('https://synapse.ess.test/_matrix/client/versions')..."   → ERR UNABLE_TO_VERIFY_LEAF_SIGNATURE
+# with the system store
+NODE_OPTIONS='--use-system-ca' node -e "..."                             → OK 200
+# with the explicit CA file
+NODE_EXTRA_CA_CERTS=/etc/pki/ca-trust/source/anchors/local-ess-cluster-ca.crt node -e "..." → OK 200
+```
+
+The CA is `CN=ess-ca`, present at
+`/etc/pki/ca-trust/source/anchors/local-ess-cluster-ca.crt`
+(`openssl verify` against it: `Verification: OK`). It signs the
+`synapse.ess.test` leaf.
+
+### Widget-never-sends, root cause
+
+Run: `NODE_OPTIONS='--use-system-ca' npx playwright test e2e/m1-widget.spec.ts
+-g "widget sends a message" --project=chromium` (with `--use-system-ca` the
+harness gets past login; the app then fails as below).
+
+**Trace network (`test-results/**/trace.zip` → `0-trace.network`):** the browser
+app talks to the **wrong homeserver** and is rejected:
+
+```
+ 8×  401  GET  https://matrix.datanauten.de/_matrix/client/versions
+ 2×  401  GET  https://matrix.datanauten.de/_matrix/client/v3/joined_rooms
+ 2×  404  GET  https://matrix.datanauten.de/_matrix/federation/v1/version
+```
+
+There are **zero** requests to `synapse.ess.test` from the browser.
+
+**DOM snapshot (`error-context.md`):** session restored, but room list empty —
+
+```
+- text: ready @marcade:ess.test
+- heading "Your rooms"
+- paragraph: No rooms yet. Add a widget from the Apps tab to create one.
+```
+
+(`session-user` shows `@marcade:ess.test` because it is read from the restore
+fragment / `client.userId()`, not validated against the server.)
+
+**Console:** only Vite/React noise plus five `Failed to load resource: 401` and a
+`404`. **No `[pump] …` lines at all** — `RoomWidget.onTraffic` never fired
+because `RoomWidget` never mounted. The handshake never started; the widget's
+`sendRoomEvent` is never reached.
+
+**Why the wrong host:** `src/config.ts` resolves
+`window.MARCADE_HOMESERVER → import.meta.env.VITE_HOMESERVER →
+"https://matrix.datanauten.de"`. In the e2e dev server `public/config.js` sets no
+override and `VITE_HOMESERVER` is unset, so it falls to the hardcoded public
+default. `src/App.tsx` restore path (`restoreFromToken({ homeserverUrl: HOMESERVER
+})`, `getSessionInfo(client, HOMESERVER)`) and `src/matrix/api.ts`
+`csFetch`/`listRooms` all use that value. The fixture
+(`e2e/support/homeserver.ts`, `HS_BASE = "https://synapse.ess.test"`) does not.
+Token issued by ess.test ≠ token accepted by matrix.datanauten.de → 401.
+
+**Drift commit:** `84fadbd` — before it, `App.tsx` had
+`const HOMESERVER = "https://synapse.ess.test"`; the M1 test last passed
+(`test-results/.last-run.json: passed`) at that hardcoded default (Step 5,
+`5d50122`). The widget fixture (`widget-test/widget.ts` / `widget.js`) and the
+spec are unchanged since Step 5, confirming the fault is config, not fixture.
+
+### Cluster is healthy (not an outage)
+
+```
+curl -k https://synapse.ess.test/_matrix/client/versions  → 200, versions up to v1.12
+https://mas.ess.test/                                     → 200
+```
+
+So MAS and Synapse are up; the room the fixture created exists on ess.test — the
+app simply never asks ess.test for it.
+
+---
+
+## The fixes
+
+Both are harness-side. **No app/source change is required** (and none should be
+made — the `matrix.datanauten.de` default is correct for the public deploy; the
+e2e run just has to point the dev bundle back at the dev cluster).
+
+### 1. CA/trust — permanent, no manual `NODE_OPTIONS`
+
+Commit the ESS CA into the repo and point Node at it from the `test:e2e` script.
+This fixes the Node-side `fetch` in the Playwright **worker** process (where
+`homeserver.ts` runs — the browser side is already covered by
+`ignoreHTTPSErrors: true`).
+
+- Add the cert (copy of `/etc/pki/ca-trust/source/anchors/local-ess-cluster-ca.crt`,
+  `CN=ess-ca`) at `e2e/support/ess-ca.crt`.
+- `package.json`:
+
+  ```jsonc
+  // before
+  "test:e2e": "playwright test",
+  // after — one wrapper fixes BOTH problems (see §2 for VITE_HOMESERVER)
+  "test:e2e": "NODE_EXTRA_CA_CERTS=e2e/support/ess-ca.crt VITE_HOMESERVER=https://synapse.ess.test playwright test",
+  ```
+
+`NODE_EXTRA_CA_CERTS` is preferred over `--use-system-ca` (no dependence on the
+machine's OS trust store) and over `NODE_TLS_REJECT_UNAUTHORIZED=0` (that
+disables _all_ TLS verification). Also correct the stale comment in
+`e2e/support/homeserver.ts` that claims `NODE_TLS_REJECT_UNAUTHORIZED=0` is set.
+
+> Note for CI/Windows: the inline `VAR=… cmd` form is POSIX-shell only. If e2e
+> ever runs on Windows/CI, wrap with `cross-env`, or move both vars into an
+> `.env` Playwright loads, or set them in `playwright.config.ts` (CA via
+> `process.env` in the config head; `VITE_HOMESERVER` via the webServer `env`
+> below).
+
+### 2. Homeserver — point the e2e dev bundle at the dev cluster
+
+`config.ts` reads `import.meta.env.VITE_HOMESERVER`, and Vite exposes
+`VITE_`-prefixed vars from `process.env`. The `npm run dev` webServer child
+inherits the `test:e2e` process env, so the single `VITE_HOMESERVER=…` in the
+script above already retargets the app. If you prefer to scope it explicitly to
+the dev server, set it in `playwright.config.ts` instead:
+
+```ts
+webServer: [
+  {
+    command: "npm run dev",
+    url: "http://localhost:5173",
+    env: { VITE_HOMESERVER: "https://synapse.ess.test" }, // <-- add
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+  },
+  // ...widget server unchanged
+],
+```
+
+(Keep the fixture's `HS_BASE` and the app's `VITE_HOMESERVER` in lockstep — both
+`synapse.ess.test` — so the login token and the app's API calls hit the same
+homeserver.) `reuseExistingServer` means a stale dev server from a prior run
+would ignore the new env; kill any running `vite` before re-running, or run with
+`CI=1`.
+
+### Expected green path after both fixes
+
+Node fetch trusts ess.test → `passwordLogin`/`createEncryptedRoom` succeed →
+app targets ess.test → the ess.test token is accepted → `/joined_rooms` 200 →
+room appears → `RoomWidget` mounts → `[pump] out capabilities …` /
+`[pump] in content_loaded …` cross the bridge → widget `sendRoomEvent` →
+`widget-status = "sent:<event_id>"`.
+
+---
+
+## Cluster/assumptions check (nothing else drifted)
+
+| Moving part | Status |
+| --- | --- |
+| Synapse `/_matrix/client/versions` | 200, up to `v1.12` — healthy |
+| MAS `https://mas.ess.test/` | 200 — healthy |
+| Room encryption / device send | Not exercised — app never reached the room; no evidence of a crypto/send fault |
+| Rendezvous TTL / MSC4108 / sliding sync | Not involved — this test uses the token-restore fixture, not QR; failure is upstream of sync |
+| `widget-test/widget.ts` / `.js` | Unchanged since Step 5 (`5d50122`); not the cause |
+| N1 handshake race (`docs/N1-handshake-spike.md`) | **Not triggered** — the M1 fixture sends `content_loaded` and installs with `waitForIframeLoad:true`; the pump never ran here anyway |
+
+---
+
+## Confidence
+
+**High.** The network trace shows the app hitting `matrix.datanauten.de` and
+getting 401s, the DOM shows an empty room list, and there are zero `[pump]`
+lines — a consistent single story (wrong-homeserver token rejection upstream of
+the widget), corroborated by the exact drift commit `84fadbd`. The CA half is
+directly reproduced (3 commands above).
+
+**Single check that makes it certain:** apply both fixes and re-run
+`npm run test:e2e -- e2e/m1-widget.spec.ts -g "widget sends a message"
+--project=chromium`; confirm (a) the test goes green with
+`widget-status = "sent:<event_id>"`, (b) the trace network now shows
+`synapse.ess.test/_matrix/client/v3/joined_rooms → 200`, and (c) the console
+shows the `[pump] out capabilities` → `sent:` sequence. This also re-arms the
+test as the verification vehicle for G2 and the G4 consent runtime check.
+
+---
+
+## Post-fix status (applied 2026-08-06)
+
+Both fixes applied on branch `fix/e2e-ess-homeserver`:
+
+- `e2e/support/ess-ca.crt` committed (the `CN=ess-ca` cert), and
+  `test:e2e` now runs `NODE_EXTRA_CA_CERTS=e2e/support/ess-ca.crt playwright test`.
+- `playwright.config.ts` dev `webServer` sets `env: { VITE_HOMESERVER:
+  "https://synapse.ess.test" }` so the browser bundle targets the dev cluster
+  (production default `matrix.datanauten.de` unchanged).
+
+**Result:** `widget sends a message` is **green on chromium** (`sent:` in ~2s;
+`joined_rooms → 200`). Both fixes confirmed. In **firefox** the session + room
+list now load too (homeserver/CA fixes work for both browsers), but the test
+still times out waiting for the widget's `widget-status` = `sent:` — a **separate,
+firefox-specific** widget-render/send issue that was previously masked by the
+homeserver 401. Not part of the ESS drift and not introduced here. Follow-up:
+diagnose the firefox widget path (likely widget-open/encrypt timing, possibly
+aggravated by the many un-cleaned test rooms accumulated on the test user, or a
+firefox-specific iframe/wasm timing issue); needed for the CONTEXT.md "Firefox
+AND Chrome" Stable bar.
