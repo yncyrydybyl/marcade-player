@@ -65,6 +65,11 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
   });
 
   let stopped = false;
+  // Aborts the rust driver's run() on teardown so a React StrictMode remount
+  // (dev double-invoke of the effect) doesn't leave the first driver running —
+  // two live drivers over one iframe was the "FnOnce called more than once"
+  // crash (G6). run() takes an AbortSignal; abort() ends it cleanly.
+  const controller = new AbortController();
 
   // iframe -> driver
   const onMessage = (event: MessageEvent) => {
@@ -81,15 +86,19 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
 
   // driver -> iframe
   const pumpOut = async () => {
-    for (let next = await handle.recv(); next !== undefined && !stopped; next = await handle.recv()) {
-      const target = mode === "strict" ? (expectedOrigin ?? "") : "*";
-      try {
-        const parsed = JSON.parse(next);
-        opts.onTraffic?.("out", parsed);
-        iframe.contentWindow?.postMessage(parsed, target);
-      } catch {
-        opts.onTraffic?.("dropped", next);
+    try {
+      for (let next = await handle.recv(); next !== undefined && !stopped; next = await handle.recv()) {
+        const target = mode === "strict" ? (expectedOrigin ?? "") : "*";
+        try {
+          const parsed = JSON.parse(next);
+          opts.onTraffic?.("out", parsed);
+          iframe.contentWindow?.postMessage(parsed, target);
+        } catch {
+          opts.onTraffic?.("dropped", next);
+        }
       }
+    } catch {
+      // recv() rejected — typically the handle was torn down on dispose. Quiet.
     }
   };
 
@@ -107,11 +116,28 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
   // Start the rust driver AND the recv loop concurrently. driver.run() runs for
   // the widget's lifetime and does not resolve, so the recv loop must not be
   // chained after it (that was a deadlock) — run both in parallel, as aurora does.
-  void driver.run(room, { acquireCapabilities });
+  void driver.run(room, { acquireCapabilities }, { signal: controller.signal }).catch(() => {
+    // Rejects when aborted on teardown (or the driver ends). Nothing to do.
+  });
   void pumpOut();
 
+  let disposed = false;
   return () => {
+    if (disposed) return; // idempotent — StrictMode may dispose more than once
+    disposed = true;
     stopped = true;
+    controller.abort();
     window.removeEventListener("message", onMessage);
+    // Free the rust-side objects so a remount starts from a clean slate.
+    try {
+      (driver as { uniffiDestroy?: () => void }).uniffiDestroy?.();
+    } catch {
+      /* already freed */
+    }
+    try {
+      (handle as { uniffiDestroy?: () => void }).uniffiDestroy?.();
+    } catch {
+      /* already freed */
+    }
   };
 }

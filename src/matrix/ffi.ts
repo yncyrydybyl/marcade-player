@@ -31,7 +31,11 @@ export interface WidgetDriverHandle {
 }
 
 export interface WidgetDriver {
-  run(room: RoomInterface, capabilities: WidgetCapabilitiesProvider): Promise<void>;
+  run(
+    room: RoomInterface,
+    capabilities: WidgetCapabilitiesProvider,
+    asyncOpts?: { signal: AbortSignal },
+  ): Promise<void>;
 }
 
 export interface WidgetCapabilitiesProvider {
