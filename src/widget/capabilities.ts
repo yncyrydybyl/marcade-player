@@ -1,42 +1,150 @@
 /**
  * Capability handling for the widget driver — strict vs probe mode (ADR 0006).
  *
- * In strict mode the user must consent to requested capabilities and only the
- * approved subset is granted. Probe mode (post-M1) grants everything and logs,
- * to expose Widget API weaknesses. This is the single switchable enforcement
- * chokepoint the ADR requires — never scatter capability logic elsewhere.
+ * This is the single switchable enforcement chokepoint the ADR requires — never
+ * scatter capability logic elsewhere. In strict mode only the user-approved
+ * subset of the widget's requested capabilities is granted; probe mode (post-M1)
+ * grants everything and the caller logs it, to expose Widget API weaknesses.
  *
- * Clean-room from the Widget API spec; NOT aurora's allow-everything stub. ADR 0009.
+ * The rust-sdk FFI passes a *structured* `WidgetCapabilities` object into the
+ * (synchronous) `acquireCapabilities` callback — not a flat list of MSC2762
+ * capability strings — and expects the (possibly filtered) same shape back.
+ * Because the callback is synchronous (matrix-sdk-ffi `WidgetCapabilitiesProvider`
+ * is a sync trait wrapped in `spawn_blocking`), consent cannot be awaited inside
+ * it: the UI resolves an approved key-set first (two-pass), then enforcement here
+ * is a pure synchronous filter.
+ *
+ * Clean-room from the Widget API spec + the FFI shapes; NOT aurora's
+ * allow-everything stub (ADR 0009).
  */
 
 export type Mode = "strict" | "probe";
 
-/** A consent decision provider — the UI implements this in strict mode. */
-export type ConsentPrompt = (
-  requested: readonly string[],
-) => Promise<readonly string[]>; // returns the approved subset
+/**
+ * Structural mirror of the FFI `WidgetEventFilter` tagged union. We read it
+ * defensively (by `tag` string) so app code is not coupled to the generated
+ * binding classes; the instances passed in ARE those classes and are returned
+ * unchanged, so filtering never has to reconstruct them.
+ */
+export interface EventFilter {
+  readonly tag: string;
+  readonly inner?: Readonly<Record<string, unknown>>;
+}
 
-export interface CapabilityDecision {
-  approved: readonly string[];
-  denied: readonly string[];
+/** Structural mirror of the FFI `WidgetCapabilities` record. */
+export interface WidgetCaps {
+  readonly read?: readonly EventFilter[];
+  readonly send?: readonly EventFilter[];
+  readonly requiresClient?: boolean;
+  readonly updateDelayedEvent?: boolean;
+  readonly sendDelayedEvent?: boolean;
+}
+
+/** The three boolean-flag capabilities, keyed for the approved-set. */
+const FLAGS = ["requiresClient", "sendDelayedEvent", "updateDelayedEvent"] as const;
+type Flag = (typeof FLAGS)[number];
+
+const FLAG_LABELS: Record<Flag, string> = {
+  requiresClient: "Run only inside this client (not as a standalone tab)",
+  sendDelayedEvent: "Schedule delayed events",
+  updateDelayedEvent: "Update or cancel delayed events",
+};
+
+/** A single requested capability, ready to show and to key an approval on. */
+export interface RequestedCapability {
+  /** Stable identity used for approved-set membership (see {@link capabilityKey}). */
+  readonly key: string;
+  /** Human-readable label for the consent UI. */
+  readonly label: string;
+  readonly kind: "read" | "send" | "flag";
+}
+
+function eventDesc(f: EventFilter): string {
+  const i = f.inner ?? {};
+  switch (f.tag) {
+    case "MessageLikeWithType":
+      return `message event \`${String(i.eventType)}\``;
+    case "RoomMessageWithMsgtype":
+      return `room message (msgtype \`${String(i.msgtype)}\`)`;
+    case "StateWithType":
+      return `state event \`${String(i.eventType)}\``;
+    case "StateWithTypeAndStateKey":
+      return `state event \`${String(i.eventType)}\` (key "${String(i.stateKey)}")`;
+    case "ToDevice":
+      return `to-device message \`${String(i.eventType)}\``;
+    default:
+      return `${f.tag} ${JSON.stringify(i)}`;
+  }
+}
+
+function eventFilterKey(f: EventFilter): string {
+  const i = f.inner ?? {};
+  switch (f.tag) {
+    case "MessageLikeWithType":
+      return `msg:${String(i.eventType)}`;
+    case "RoomMessageWithMsgtype":
+      return `msgtype:${String(i.msgtype)}`;
+    case "StateWithType":
+      return `state:${String(i.eventType)}`;
+    case "StateWithTypeAndStateKey":
+      return `state:${String(i.eventType)}#${String(i.stateKey)}`;
+    case "ToDevice":
+      return `todevice:${String(i.eventType)}`;
+    default:
+      return `${f.tag}:${JSON.stringify(i)}`;
+  }
+}
+
+/** Stable key for an approval decision, scoped by direction (read vs send). */
+export function capabilityKey(kind: "read" | "send", filter: EventFilter): string;
+export function capabilityKey(kind: "flag", flag: Flag): string;
+export function capabilityKey(
+  kind: "read" | "send" | "flag",
+  arg: EventFilter | Flag,
+): string {
+  if (kind === "flag") return `flag:${arg as Flag}`;
+  return `${kind}:${eventFilterKey(arg as EventFilter)}`;
+}
+
+/** Flatten a requested `WidgetCaps` into a de-duplicated, displayable list. */
+export function listRequestedCapabilities(caps: WidgetCaps): RequestedCapability[] {
+  const out: RequestedCapability[] = [];
+  const seen = new Set<string>();
+  const push = (key: string, label: string, kind: RequestedCapability["kind"]) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ key, label, kind });
+  };
+  for (const f of caps.read ?? []) push(capabilityKey("read", f), `Receive ${eventDesc(f)}`, "read");
+  for (const f of caps.send ?? []) push(capabilityKey("send", f), `Send ${eventDesc(f)}`, "send");
+  for (const flag of FLAGS) {
+    if (caps[flag]) push(capabilityKey("flag", flag), FLAG_LABELS[flag], "flag");
+  }
+  return out;
+}
+
+/** Every requested key (i.e. the "approve everything" set) — for probe/interim. */
+export function allCapabilityKeys(caps: WidgetCaps): Set<string> {
+  return new Set(listRequestedCapabilities(caps).map((r) => r.key));
 }
 
 /**
- * Resolve which capabilities to grant.
- *
- * - strict: ask the user; grant only the approved subset.
- * - probe:  grant everything requested, unchanged (and the caller logs it).
+ * Enforcement chokepoint: return a `WidgetCaps` containing only the entries the
+ * user approved. Pure and synchronous — safe to call from the FFI's sync
+ * `acquireCapabilities` callback. Read/send filters that survive are the SAME
+ * instances that came in, so the FFI can lower them unchanged.
  */
-export async function negotiateCapabilities(
-  requested: readonly string[],
-  mode: Mode,
-  consent: ConsentPrompt,
-): Promise<CapabilityDecision> {
-  if (mode === "probe") {
-    return { approved: [...requested], denied: [] };
-  }
-  const approvedSet = new Set(await consent(requested));
-  const approved = requested.filter((c) => approvedSet.has(c));
-  const denied = requested.filter((c) => !approvedSet.has(c));
-  return { approved, denied };
+export function filterCapabilities(
+  caps: WidgetCaps,
+  approved: ReadonlySet<string>,
+): WidgetCaps {
+  return {
+    read: (caps.read ?? []).filter((f) => approved.has(capabilityKey("read", f))),
+    send: (caps.send ?? []).filter((f) => approved.has(capabilityKey("send", f))),
+    requiresClient: !!caps.requiresClient && approved.has(capabilityKey("flag", "requiresClient")),
+    updateDelayedEvent:
+      !!caps.updateDelayedEvent && approved.has(capabilityKey("flag", "updateDelayedEvent")),
+    sendDelayedEvent:
+      !!caps.sendDelayedEvent && approved.has(capabilityKey("flag", "sendDelayedEvent")),
+  };
 }
