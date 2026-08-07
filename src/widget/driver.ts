@@ -116,16 +116,36 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
   // Start the rust driver AND the recv loop concurrently. driver.run() runs for
   // the widget's lifetime and does not resolve, so the recv loop must not be
   // chained after it (that was a deadlock) — run both in parallel, as aurora does.
-  void driver.run(room, { acquireCapabilities }, { signal: controller.signal }).catch(() => {
-    // Rejects when aborted on teardown (or the driver ends). Nothing to do.
-  });
-  void pumpOut();
+  //
+  // Gate the start on the iframe `load` event (N1). The machine's one-shot
+  // `capabilities` request is emitted as soon as the driver runs; if that happens
+  // before the widget document has loaded and attached its own `message` listener
+  // (toolkit widgets set `waitForIframeLoad:false` and never send
+  // `content_loaded`), the request is delivered into a not-yet-listening document
+  // and dropped, hanging the handshake forever. The reference client only sends
+  // capabilities after the iframe load event; do the same. Our own `message`
+  // listener is already attached above, so no early widget→driver message is lost.
+  let started = false;
+  const startDriver = () => {
+    if (started || stopped) return;
+    started = true;
+    void driver.run(room, { acquireCapabilities }, { signal: controller.signal }).catch(() => {
+      // Rejects when aborted on teardown (or the driver ends). Nothing to do.
+    });
+    void pumpOut();
+  };
+  iframe.addEventListener("load", startDriver, { once: true });
+  // Fallback in case `load` already fired (cross-origin readyState is unreadable)
+  // or never fires — start anyway so we never hang waiting for the gate.
+  const startFallback = setTimeout(startDriver, 3000);
 
   let disposed = false;
   return () => {
     if (disposed) return; // idempotent — StrictMode may dispose more than once
     disposed = true;
     stopped = true;
+    clearTimeout(startFallback);
+    iframe.removeEventListener("load", startDriver);
     controller.abort();
     window.removeEventListener("message", onMessage);
     // Free the rust-side objects so a remount starts from a clean slate.
