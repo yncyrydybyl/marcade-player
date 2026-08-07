@@ -38,7 +38,13 @@ export function ConsentDialog(props: {
     });
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Widget permissions" style={S.overlay}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Widget permissions"
+      data-testid="consent-dialog"
+      style={S.overlay}
+    >
       <div style={S.card}>
         <h2 style={S.title}>Allow “{props.widgetId}” to…</h2>
         <p style={S.subtitle}>
@@ -63,11 +69,17 @@ export function ConsentDialog(props: {
           ))}
         </div>
         <div style={S.actions}>
-          <button type="button" onClick={() => props.onDecision(new Set())} style={S.deny}>
+          <button
+            type="button"
+            data-testid="consent-deny"
+            onClick={() => props.onDecision(new Set())}
+            style={S.deny}
+          >
             Deny all
           </button>
           <button
             type="button"
+            data-testid="consent-allow"
             onClick={() => props.onDecision(new Set(checked))}
             style={S.approve}
           >

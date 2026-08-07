@@ -30,6 +30,11 @@ test("widget sends a message through the driver in an encrypted room", async ({ 
   await expect(page.getByTestId("bindings-status")).toHaveText("ready", { timeout: 60_000 });
   await expect(page.getByTestId("session-user")).toHaveText(s.userId, { timeout: 45_000 });
 
+  // Strict-mode capability consent (G4, ADR 0006): the driver denies capabilities
+  // until the user approves. The widget's request pops the consent dialog; approve
+  // it so the widget gets its caps and can send.
+  await page.getByTestId("consent-allow").click({ timeout: 45_000 });
+
   // The widget iframe reports its status; "sent:<event_id>" means the driver
   // encrypted + delivered the message to the room.
   const frame = page.frameLocator("[data-testid=widget-frame]");
