@@ -266,3 +266,33 @@ the CONTEXT.md "Firefox AND Chrome" Stable bar.
 `pageerror` only says "index out of bounds"); confirm whether the panic is in
 the `.well-known` discovery path by making the fixture serve a valid (or
 CORS-clean) `/.well-known/matrix/client`.
+
+### Firefox — sharpened root cause (stack captured)
+
+Capturing the `pageerror.stack` (not just the message) relocates the cause:
+
+```
+index out of bounds
+  at (…index_bg.wasm:wasm-function[11989])
+  …
+  at __wbg_set_onsuccess_…            ← fired from an IndexedDB request's onsuccess
+  at __wbg_queueMicrotask_…
+```
+
+- Network shows `…/_matrix/client/v3/joined_rooms → 200`, so the session/homeserver
+  is fine — the earlier `.well-known` CORS 404 is a **red herring**, not the cause.
+- The panic fires from an **IndexedDB `onsuccess` callback inside the rust-sdk
+  WASM** — i.e. in the SDK's IndexedDB store, during the restore/sync flow, and
+  it is **firefox-only** (chromium runs the identical flow clean). The wasm is
+  built stripped (`wasm-opt -Oz --strip-debug --strip-dwarf`), so frames are bare
+  `wasm-function[N]` with no rust names.
+- Consistent with the G1 reload test being **flaky** on firefox (it also touches
+  the IndexedDB store): this looks like a timing/ordering-sensitive out-of-bounds
+  in the store layer that firefox's IndexedDB scheduling triggers.
+
+**This is fork-level, and pinning the exact rust line needs a symbol-preserving
+build.** Concrete next step: rebuild the vendored fork WITHOUT the strip flags
+(and with `console_error_panic_hook`) so `wasm-function[N]` resolves to rust
+symbols and the panic carries a backtrace; then patch the offending
+indexeddb-store code (or bump matrix-rust-sdk to a version that fixes it). The
+rebuild (`yarn --cwd vendor bindings`, minus strip) is a heavy rust→wasm compile.
