@@ -7,7 +7,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
-import { buildClient, restoreFromToken, startQrLogin, wipeMatrixStores, type QrPhase } from "./matrix/login";
+import {
+  buildClient,
+  clearPersistedSession,
+  hasPersistedSession,
+  persistSession,
+  restoreFromToken,
+  restorePersistedSession,
+  startQrLogin,
+  wipeMatrixStores,
+  type QrPhase,
+} from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
 import { getSessionInfo, listRooms, type RoomSummary, type SessionInfo } from "./matrix/api";
 import { resolveWidgetUrl } from "./widget/template";
@@ -53,6 +63,11 @@ export function formatLoginError(e: unknown): string {
   return parts.join("\n");
 }
 
+/** The TEST-ONLY `#restore=…` token path is active (see the effect below). */
+function isRestoreUrl(): boolean {
+  return new URLSearchParams(window.location.hash.slice(1)).has("restore");
+}
+
 export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
   const [error, setError] = useState<string>("");
@@ -71,6 +86,15 @@ export function App() {
   // Session + workspace state.
   const [client, setClient] = useState<any>(null);
   const [session, setSession] = useState<string>("");
+  // True while we attempt to restore a persisted session on startup (G1) — keeps
+  // the login card from flashing before restore resolves.
+  const [restoring, setRestoring] = useState<boolean>(() => {
+    try {
+      return hasPersistedSession() && !isRestoreUrl();
+    } catch {
+      return false;
+    }
+  });
   const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
@@ -91,6 +115,9 @@ export function App() {
         homeserverUrl: HOMESERVER,
       });
       setSession(String((await c.userId?.()) ?? userId));
+      // Persist so a subsequent reload (without the #restore hash) exercises the
+      // real localStorage restore path (G1 / e2e).
+      void persistSession(c);
       setClient(c);
 
       const roomId = p.get("roomId");
@@ -109,6 +136,34 @@ export function App() {
     })().catch((e) => setError(String((e as Error)?.stack ?? e)));
   }, [bindings]);
 
+  // Restore a persisted session on startup so a reload keeps the user signed in
+  // (G1). Skips the TEST-ONLY #restore path (it builds its own client) and any
+  // already-authenticated state. Clears `restoring` when done so the login card
+  // shows only when there is genuinely no session to restore.
+  useEffect(() => {
+    if (bindings !== "ready") return;
+    if (isRestoreUrl() || client || !hasPersistedSession()) {
+      setRestoring(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const c = await restorePersistedSession();
+      if (cancelled) return;
+      if (c) {
+        setSession(String((await c.userId?.()) ?? ""));
+        setClient(c);
+      }
+      setRestoring(false);
+    })().catch(() => {
+      if (!cancelled) setRestoring(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bindings]);
+
   const login = async () => {
     setError("");
     setUserCode("");
@@ -117,6 +172,8 @@ export function App() {
       // account makes `activate(.., Some(account))` fail with MismatchedAccount
       // (surfaced as the opaque HumanQrLoginError.Unknown). See wipeMatrixStores.
       await wipeMatrixStores();
+      // Replacing any previous identity — drop its persisted session too.
+      clearPersistedSession();
       const c = await buildClient(HOMESERVER);
       await startQrLogin(
         c,
@@ -140,7 +197,9 @@ export function App() {
           },
         },
       );
-      // Grant completed: enter the workspace.
+      // Grant completed: persist the session (reload-survival, G1) and enter the
+      // workspace.
+      await persistSession(c);
       setSession(String((await c.userId?.()) ?? ""));
       setClient(c);
     } catch (e) {
@@ -386,6 +445,10 @@ export function App() {
         {tab === "rooms" &&
           (client ? (
             <RoomsTab rooms={rooms} loading={roomsLoading} onRefresh={refreshRooms} onOpen={openWidget} />
+          ) : restoring ? (
+            <div className="mc-card" data-testid="restoring">
+              <p className="mc-muted">Restoring your session…</p>
+            </div>
           ) : (
             loginCard
           ))}

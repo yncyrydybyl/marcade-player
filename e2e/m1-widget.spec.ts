@@ -35,3 +35,31 @@ test("widget sends a message through the driver in an encrypted room", async ({ 
   const frame = page.frameLocator("[data-testid=widget-frame]");
   await expect(frame.getByTestId("widget-status")).toContainText("sent:", { timeout: 45_000 });
 });
+
+/**
+ * G1 — the session survives a reload. The first load uses the token fixture,
+ * which now also persists the session to localStorage. Reloading the BARE URL
+ * (no #restore token) can only bring the session back via the localStorage
+ * restore path — so seeing the user signed in, with no login card, proves G1.
+ */
+test("session survives a reload, restored from persisted storage", async ({ page }) => {
+  test.setTimeout(120_000);
+  const s = await passwordLogin(TEST_USER, TEST_PASS);
+
+  const frag = new URLSearchParams({
+    restore: "1",
+    token: s.accessToken,
+    user: s.userId,
+    device: s.deviceId,
+  });
+  await page.goto(`/#${frag.toString()}`);
+  await expect(page.getByTestId("bindings-status")).toHaveText("ready", { timeout: 60_000 });
+  await expect(page.getByTestId("session-user")).toHaveText(s.userId, { timeout: 45_000 });
+
+  // Reload without the token in the URL — only a successful persisted-session
+  // restore can re-establish the client.
+  await page.goto("/");
+  await expect(page.getByTestId("bindings-status")).toHaveText("ready", { timeout: 60_000 });
+  await expect(page.getByTestId("session-user")).toHaveText(s.userId, { timeout: 45_000 });
+  await expect(page.getByTestId("login-card")).toHaveCount(0);
+});
