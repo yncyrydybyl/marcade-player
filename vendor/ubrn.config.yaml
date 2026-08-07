@@ -6,10 +6,13 @@
 # these features). See ADR 0005.
 rust:
   repo: https://github.com/matrix-org/matrix-rust-sdk
-  ref: 73449f4f57e4185c95ee69cf9f3e41d9a0e0857e
+  ref: cf099deb272f2ef44a0b8b8f7afd96004c3a822a
   manifestPath: bindings/matrix-sdk-ffi/Cargo.toml
 web:
   workspace: true
   manifestPath: rust_modules/matrix-rust-sdk/bindings/wasm/Cargo.toml
-  features: ["native-tls", "js", "indexeddb"]
+  # 0.17 dropped the native-tls/rustls-tls feature toggles from matrix-sdk-ffi
+  # (TLS is now hardcoded to reqwest+rustls, and browser-provided on wasm), so
+  # `native-tls` is no longer a valid feature here — only js + indexeddb remain.
+  features: ["js", "indexeddb"]
   defaultFeatures: false

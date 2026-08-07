@@ -14,6 +14,7 @@
     "bindings": "yarn --cwd vendor bindings"
   },
   "dependencies": {
+    "@ubjs/core": "^0.31.0-3",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

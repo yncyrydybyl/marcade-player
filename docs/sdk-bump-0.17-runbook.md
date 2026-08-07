@@ -57,3 +57,30 @@ If the ubrn 0.31 build doesn't converge, fall back to the **symbol-rebuild at
 0.15** (drop `--strip-debug --strip-dwarf` in `build-wasm-bindings.sh` step 11,
 add `console_error_panic_hook`) to pin the exact panicking rust function and patch
 it directly on 0.15 — no toolchain migration.
+
+## Outcome (2026-08-07) — executed on `fix/firefox-sdk-bump-0.17`
+
+The bump converged and **fixed the firefox `index out of bounds` panic** (chromium
+stays green; typecheck + 20 unit tests green). See `docs/ess-e2e-drift.md`
+"Firefox — RESOLVED by the 0.17 SDK bump". Deviations from the steps above, all
+necessary and confirmed:
+
+- **Step 5 — patch 0002 was not regenerated but *dropped*.** `QrCodeData::to_bytes`
+  is provided upstream in 0.17, so re-adding it would be a duplicate definition.
+  Patch 0004 was regenerated as written.
+- **Step 6 — two build fixes not anticipated by the runbook:**
+  1. `ubrn.config.yaml` `web.features` dropped `native-tls` (removed from
+     `matrix-sdk-ffi` in 0.17) → now `["js","indexeddb"]`.
+  2. New fork patch **0006** removes the unconditional `matrix-sdk/experimental-search`
+     from the ffi dep array (pulls `tantivy→fs4→rustix→errno`, which fails to build
+     on `wasm32-unknown-unknown`).
+- **wasm-bindgen CLI** had to be bumped **0.2.105 → 0.2.114** to match 0.17's pinned
+  `wasm-bindgen` crate (the post-processing step enforces exact schema match). This
+  is a machine-level toolchain requirement, not a repo change.
+- **Step 7 — new runtime dep `@ubjs/core@0.31.0-3`.** ubrn 0.31 imports its
+  generated-binding runtime as the bare specifier `@ubjs/core`; installed as an app
+  dependency so vite/tsc/node resolve it. No other app-FFI changes were needed
+  (surface-compatible; `npm run typecheck` clean).
+- **Step 8 — firefox `sent:` not captured clean** due to an ESS login rate-limit
+  (`429`) on the test account + a separate consent-timing follow-up; both are
+  independent of the panic. Details in `docs/ess-e2e-drift.md`.

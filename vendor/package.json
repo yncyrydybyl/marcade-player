@@ -12,6 +12,6 @@
     "bindings": "./build-wasm-bindings.sh"
   },
   "devDependencies": {
-    "uniffi-bindgen-react-native": "git+https://github.com/jhugman/uniffi-bindgen-react-native#5c01f3f7025d069aac1dd1fd51ca72bb76fdb243"
+    "uniffi-bindgen-react-native": "0.31.0-3"
   }
 }
