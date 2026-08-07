@@ -296,3 +296,32 @@ build.** Concrete next step: rebuild the vendored fork WITHOUT the strip flags
 symbols and the panic carries a backtrace; then patch the offending
 indexeddb-store code (or bump matrix-rust-sdk to a version that fixes it). The
 rebuild (`yarn --cwd vendor bindings`, minus strip) is a heavy rust→wasm compile.
+
+### Firefox — upstream check (2026-08-07)
+
+Fork is `matrix-sdk-indexeddb` **0.15.0** (ref `73449f4f5`, ~2025-11). Upstream is
+at **0.18.0** (2026-06). Searched matrix-org/matrix-rust-sdk issues/PRs +
+CHANGELOGs:
+
+- **No issue/PR explicitly names a "firefox IndexedDB index-out-of-bounds panic"**
+  — it appears unreported upstream (worth filing).
+- **0.17.0** shipped `EventCacheStore`/`LinkedChunk` IndexedDB query fixes that
+  fall exactly in the suspect area (sliding sync writes event-cache chunks to
+  IndexedDB, and the panic fires from an IndexedDB `onsuccess` during sync):
+  - #6061 (breaking): new chunks may no longer reference not-yet-existing chunk ids
+  - #5933: fixed "queries for all events in a room" (revealed by encrypted tests)
+  - #6200: duplicate events across `LinkedChunk`s + a store migration
+  These are plausible-but-unconfirmed fixes for our panic.
+- #6329 (2026-06) adds **wasm SQLite** support for `matrix-sdk-sqlite` — a possible
+  way to sidestep the IndexedDB store on wasm entirely (bigger change).
+
+**Conclusion:** no cheap confirmed fix. Options, all non-trivial:
+1. **Symbol-rebuild at the current ref** to pin the exact panicking store/function,
+   then cherry-pick the matching 0.17 fix as a fork patch (targeted).
+2. **Bump 0.15 → 0.18** — brings all fixes but is a large, breaking migration across
+   the FFI surface + the 5 fork patches; may or may not fix it.
+3. **Defer firefox** (chromium-first) and file the upstream issue.
+
+Recommendation: (1) — confirm the store/function with a symbol build before
+committing to a bump, since a blind 0.15→0.18 migration is the most expensive path
+and still unconfirmed.
