@@ -238,3 +238,31 @@ diagnose the firefox widget path (likely widget-open/encrypt timing, possibly
 aggravated by the many un-cleaned test rooms accumulated on the test user, or a
 firefox-specific iframe/wasm timing issue); needed for the CONTEXT.md "Firefox
 AND Chrome" Stable bar.
+
+---
+
+## Firefox follow-up — root cause found (2026-08-07)
+
+The remaining firefox `widget sends a message` failure is **not** the ESS drift
+and **not** the N1 handshake timing (implementing the N1 iframe-`load` gate did
+not change it). Captured via a throwaway `page.on("console"/"pageerror")` run:
+
+- `[console:error] Cross-Origin Request Blocked: … https://synapse.ess.test/.well-known/matrix/client … (Reason: CORS header 'Access-Control-Allow-Origin' missing). Status code: 404.`
+- `[pageerror] index out of bounds` — repeated. A **Rust/WASM panic in the
+  vendored rust-sdk fork**, firefox-only (chromium runs the identical flow
+  clean). The panic fires around homeserver setup / RoomsTab render, before any
+  `[pump]` traffic — so the widget's capability request never reaches the pump,
+  the consent dialog never shows, and the widget never sends.
+
+**Assessment:** a firefox-specific wasm panic, likely downstream of firefox
+handling the `.well-known/matrix/client` 404 (no CORS header) more strictly than
+chromium — the SDK's server-discovery path then indexes out of bounds. This is
+**fork-level** work (locate + patch the panic in `vendor/`, and/or make the app
+tolerate the well-known 404), not a TS-only fix. It is the remaining blocker for
+the CONTEXT.md "Firefox AND Chrome" Stable bar.
+
+**Next steps to pin it exactly:** build the fork with debug assertions / a
+`console_error_panic_hook` so the wasm panic carries a Rust backtrace (the JS
+`pageerror` only says "index out of bounds"); confirm whether the panic is in
+the `.well-known` discovery path by making the fixture serve a valid (or
+CORS-clean) `/.well-known/matrix/client`.
