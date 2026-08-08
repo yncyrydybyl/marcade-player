@@ -8,7 +8,16 @@
  */
 import { WidgetApi, MatrixCapabilities } from "matrix-widget-api";
 
-const params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
+// Merge query + hash params. The embedding client (Element or the Marcade
+// Player) appends host params like `widgetId` + `parentUrl` to the QUERY string,
+// while widget-specific config may arrive in the hash. The old `hash || search`
+// read only one source: a hash present for config masked the query's
+// `parentUrl`, leaving `clientOrigin` null so postMessage was untargeted and
+// `sendRoomEvent` hung. Merge both — query as the base, hash overlaid.
+const params = new URLSearchParams(window.location.search);
+for (const [k, v] of new URLSearchParams(window.location.hash.slice(1))) {
+  params.set(k, v);
+}
 const widgetId = params.get("widgetId") ?? "test";
 const status = (msg: string) => {
   document.getElementById("status")!.textContent = msg;

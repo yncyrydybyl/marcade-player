@@ -6423,7 +6423,10 @@ var require_lib = __commonJS({
 
 // widget-test/widget.ts
 var import_matrix_widget_api = __toESM(require_lib(), 1);
-var params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
+var params = new URLSearchParams(window.location.search);
+for (const [k, v] of new URLSearchParams(window.location.hash.slice(1))) {
+  params.set(k, v);
+}
 var widgetId = params.get("widgetId") ?? "test";
 var status = (msg) => {
   document.getElementById("status").textContent = msg;
