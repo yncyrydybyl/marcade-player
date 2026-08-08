@@ -94,6 +94,9 @@ export function App() {
   // Show the recovery/verification dialog after a non-QR login whose device can't
   // yet decrypt E2EE (ADR 0011). QR logins transfer these secrets and skip it.
   const [showRecovery, setShowRecovery] = useState(false);
+  // Recovery is surfaced as a non-blocking banner first so the room list stays
+  // visible; the modal key dialog only opens when the user chooses to enter it.
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [session, setSession] = useState<string>("");
   // True while we attempt to restore a persisted session on startup (G1) — keeps
   // the login card from flashing before restore resolves.
@@ -498,6 +501,41 @@ export function App() {
       </header>
 
       <div className="mc-body">
+        {showRecovery && client && !recoveryOpen && (
+          <div
+            className="mc-card"
+            data-testid="recovery-banner"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+              marginBottom: "1rem",
+            }}
+          >
+            <span className="mc-dot is-missing" aria-hidden="true" />
+            <span style={{ flex: 1, minWidth: "12rem" }}>
+              You signed in with SSO — this session can’t read your encrypted messages yet.
+            </span>
+            <button
+              type="button"
+              className="mc-btn mc-btn-primary"
+              data-testid="recovery-open"
+              onClick={() => setRecoveryOpen(true)}
+            >
+              Set up recovery key
+            </button>
+            <button
+              type="button"
+              className="mc-btn mc-btn-secondary"
+              data-testid="recovery-dismiss"
+              onClick={() => setShowRecovery(false)}
+            >
+              Later
+            </button>
+          </div>
+        )}
+
         {tab === "rooms" &&
           (client ? (
             <RoomsTab rooms={rooms} loading={roomsLoading} onRefresh={refreshRooms} onOpen={openWidget} />
@@ -531,11 +569,14 @@ export function App() {
           </pre>
         )}
 
-        {showRecovery && client && (
+        {recoveryOpen && client && (
           <RecoveryDialog
             client={client}
-            onVerified={() => setShowRecovery(false)}
-            onSkip={() => setShowRecovery(false)}
+            onVerified={() => {
+              setRecoveryOpen(false);
+              setShowRecovery(false);
+            }}
+            onSkip={() => setRecoveryOpen(false)}
           />
         )}
       </div>
