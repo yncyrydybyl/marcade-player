@@ -140,7 +140,7 @@ export async function restoreFromToken(s: RestoreSession): Promise<any> {
     userId: s.userId,
     deviceId: s.deviceId,
     homeserverUrl: s.homeserverUrl,
-    oidcData: undefined,
+    oauthData: undefined,
     slidingSyncVersion: sdk.SlidingSyncVersion.Native,
   });
   return client;
@@ -166,7 +166,10 @@ interface PersistedSession {
   userId: string;
   deviceId: string;
   homeserverUrl: string;
-  oidcData?: string;
+  // The opaque MAS OAuth refresh blob. NB: the 0.17 rust-sdk `Session` renamed
+  // this field `oidcData` → `oauthData`; we persist under the new name and still
+  // read a legacy `oidcData` on restore for sessions stored before the bump.
+  oauthData?: string;
 }
 
 /** Snapshot the authenticated client's session so a reload can restore it. */
@@ -179,7 +182,7 @@ export async function persistSession(client: any): Promise<void> {
       userId: s.userId,
       deviceId: s.deviceId,
       homeserverUrl: s.homeserverUrl,
-      oidcData: s.oidcData ?? undefined,
+      oauthData: s.oauthData ?? undefined,
     };
     localStorage.setItem(SESSION_KEY, JSON.stringify(p));
   } catch (e) {
@@ -240,7 +243,8 @@ export async function restorePersistedSession(): Promise<any | null> {
       userId: p.userId,
       deviceId: p.deviceId,
       homeserverUrl: p.homeserverUrl,
-      oidcData: p.oidcData,
+      // Prefer the 0.17 `oauthData`; fall back to the pre-bump `oidcData` blob.
+      oauthData: p.oauthData ?? (p as unknown as { oidcData?: string }).oidcData,
       slidingSyncVersion: sdk.SlidingSyncVersion.Native,
     });
     return client;
