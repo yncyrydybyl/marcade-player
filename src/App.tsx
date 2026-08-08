@@ -27,6 +27,9 @@ import { RoomsTab } from "./tabs/RoomsTab";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
 import { HOMESERVER } from "./config";
+import { loginWithOidcPopup, handleOidcPopupCallback } from "./matrix/oidc";
+import { getEncryption, readEncryptionStatus, isDeviceUsable } from "./matrix/recovery";
+import { RecoveryDialog } from "./ui/RecoveryDialog";
 import "./App.css";
 type Tab = "rooms" | "apps" | "wishes";
 const TABS: { id: Tab; label: string }[] = [
@@ -72,6 +75,9 @@ export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
   const [error, setError] = useState<string>("");
   const [tab, setTab] = useState<Tab>("rooms");
+  // If this page was opened as the OIDC callback popup, hand the URL back to the
+  // opener and close — computed once so the render can short-circuit (see below).
+  const [oidcPopup] = useState(() => handleOidcPopupCallback());
 
   // Login flow state.
   const [phase, setPhase] = useState<QrPhase | "">("");
@@ -85,6 +91,9 @@ export function App() {
 
   // Session + workspace state.
   const [client, setClient] = useState<any>(null);
+  // Show the recovery/verification dialog after a non-QR login whose device can't
+  // yet decrypt E2EE (ADR 0011). QR logins transfer these secrets and skip it.
+  const [showRecovery, setShowRecovery] = useState(false);
   const [session, setSession] = useState<string>("");
   // True while we attempt to restore a persisted session on startup (G1) — keeps
   // the login card from flashing before restore resolves.
@@ -205,6 +214,35 @@ export function App() {
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error("QR login failed:", e);
+      setError(formatLoginError(e));
+    }
+  };
+
+  // SSO/OIDC login (ADR 0011) — a popup flow against MAS. Unlike QR, this yields a
+  // fresh, unverified device with no cross-signing/backup secrets, so we gate the
+  // recovery dialog afterwards when the device can't yet decrypt E2EE.
+  const loginSso = async () => {
+    setError("");
+    setUserCode("");
+    try {
+      // loginWithOidcPopup starts from a clean store + cleared session itself.
+      const c = await loginWithOidcPopup({
+        clientName: "Marcade",
+        redirectUri: `${window.location.origin}/callback`,
+        clientUri:
+          window.location.protocol === "https:" ? window.location.origin : "https://marcade.app",
+      });
+      await persistSession(c);
+      setSession(String((await c.userId?.()) ?? ""));
+      setClient(c);
+      try {
+        if (!isDeviceUsable(readEncryptionStatus(getEncryption(c)))) setShowRecovery(true);
+      } catch {
+        // Recovery gating is best-effort; never block a successful login on it.
+      }
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error("SSO login failed:", e);
       setError(formatLoginError(e));
     }
   };
@@ -337,6 +375,14 @@ export function App() {
           <button type="button" className="mc-btn mc-btn-primary" data-testid="qr-login" onClick={login}>
             Log in with QR code
           </button>
+          <button
+            type="button"
+            className="mc-btn mc-btn-secondary"
+            data-testid="sso-login"
+            onClick={loginSso}
+          >
+            Log in with SSO
+          </button>
           <span className="mc-phase" data-testid="qr-phase">
             {phase}
           </span>
@@ -406,6 +452,16 @@ export function App() {
     </div>
   );
 
+  // OIDC callback popup: it already posted its URL to the opener and is closing —
+  // render a minimal placeholder instead of the full app.
+  if (oidcPopup) {
+    return (
+      <main className="mc-app">
+        <p className="mc-muted">Signing you in…</p>
+      </main>
+    );
+  }
+
   return (
     <main className="mc-app">
       <header className="mc-topbar">
@@ -473,6 +529,14 @@ export function App() {
           <pre className="mc-error" data-testid="bindings-error">
             {error}
           </pre>
+        )}
+
+        {showRecovery && client && (
+          <RecoveryDialog
+            client={client}
+            onVerified={() => setShowRecovery(false)}
+            onSkip={() => setShowRecovery(false)}
+          />
         )}
       </div>
     </main>
