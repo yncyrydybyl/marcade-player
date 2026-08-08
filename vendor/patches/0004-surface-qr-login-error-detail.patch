@@ -1,8 +1,8 @@
 diff --git a/bindings/matrix-sdk-ffi/src/qr_code.rs b/bindings/matrix-sdk-ffi/src/qr_code.rs
-index 898cfb988..3074f0233 100644
+index 96ffc4cef..ff318e2fc 100644
 --- a/bindings/matrix-sdk-ffi/src/qr_code.rs
 +++ b/bindings/matrix-sdk-ffi/src/qr_code.rs
-@@ -272,8 +279,8 @@ pub enum HumanQrLoginError {
+@@ -318,8 +318,8 @@ pub enum HumanQrLoginError {
      ConnectionInsecure,
      #[error("The sign in was declined.")]
      Declined,
@@ -12,8 +12,8 @@ index 898cfb988..3074f0233 100644
 +    Unknown(String),
      #[error("The homeserver doesn't provide sliding sync in its configuration.")]
      SlidingSyncNotAvailable,
-     #[error("Unable to use OIDC as the supplied client metadata is invalid.")]
-@@ -292,12 +299,17 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
+     #[error("Unable to use OAuth as the supplied client metadata is invalid.")]
+@@ -340,12 +340,17 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
      fn from(value: qrcode::QRCodeLoginError) -> Self {
          use qrcode::{QRCodeLoginError, SecureChannelError};
  
@@ -32,7 +32,7 @@ index 898cfb988..3074f0233 100644
              },
  
              QRCodeLoginError::OAuth(e) => {
-@@ -305,10 +317,10 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
+@@ -353,10 +358,10 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
                      match e {
                          DeviceCodeErrorResponseType::AccessDenied => HumanQrLoginError::Declined,
                          DeviceCodeErrorResponseType::ExpiredToken => HumanQrLoginError::Expired,
@@ -45,16 +45,16 @@ index 898cfb988..3074f0233 100644
                  }
              }
  
-@@ -316,7 +328,7 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
+@@ -364,7 +369,7 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
                  SecureChannelError::Utf8(_)
                  | SecureChannelError::MessageDecode(_)
                  | SecureChannelError::Json(_)
 -                | SecureChannelError::RendezvousChannel(_) => HumanQrLoginError::Unknown,
 +                | SecureChannelError::RendezvousChannel(_) => HumanQrLoginError::Unknown(detail),
-                 SecureChannelError::SecureChannelMessage { .. }
-                 | SecureChannelError::Ecies(_)
-                 | SecureChannelError::InvalidCheckCode
-@@ -332,7 +344,7 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
+                 SecureChannelError::UnsupportedQrCodeType => {
+                     HumanQrLoginError::UnsupportedQrCodeType
+                 }
+@@ -383,7 +388,7 @@ impl From<qrcode::QRCodeLoginError> for HumanQrLoginError {
              | QRCodeLoginError::SessionTokens(_)
              | QRCodeLoginError::UserIdDiscovery(_)
              | QRCodeLoginError::SecretImport(_)

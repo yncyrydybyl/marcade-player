@@ -27,3 +27,26 @@ sustainable.
 - We own an ongoing rebase burden against `matrix-rust-sdk` upstream.
 - The fork becomes the primary workbench for the weakness study — instrumented
   driver builds live here, separate from the Player's TypeScript layer.
+
+## Update (2026-08-07): 0.15 → 0.17 bump — toolchain + patch-set changes
+
+The 0.15 → 0.17 SDK bump (ADR 0004 update) was a **combined SDK + ubrn + uniffi
+migration**, executed via `docs/sdk-bump-0.17-runbook.md`. Pins and fork-patch
+changes:
+
+- **ubrn:** `uniffi-bindgen-react-native` **0.29.x → 0.31.0-3** (npm), so it targets
+  uniffi 0.31 natively — matching 0.17's uniffi 0.31.
+- **JS runtime:** ubrn 0.31 factors its generated-binding runtime into the
+  **`@ubjs/core`** package (0.31.0-3). The app now declares it as a dependency (the
+  0.29 generator inlined the runtime; 0.31 imports it as a bare specifier).
+- **wasm-bindgen CLI:** must equal the SDK-pinned crate version, **0.2.114** at
+  0.17 (bumped from the 0.2.105 CLI used for 0.15). Schema mismatch otherwise fails
+  the `wasm-bindgen` step.
+- **Fork patches** (`vendor/patches/`):
+  - `0001` (uniffi 0.29.4 downgrade) — **dropped**; ubrn/uniffi 0.31 need no downgrade.
+  - `0002` (expose `QrCodeData::to_bytes`) — **dropped**; provided upstream in 0.17.
+  - `0003`, `0005` — apply cleanly at 0.17, unchanged.
+  - `0004` (surface QR-login error detail) — **regenerated** against 0.17's `qr_code.rs`.
+  - `0006` (drop the unconditional `matrix-sdk/experimental-search`) — **new**: 0.17
+    force-enables it in the ffi dep array; it pulls `tantivy → fs4 → rustix → errno`,
+    which does not build on `wasm32-unknown-unknown`. Search is unused by the Player.

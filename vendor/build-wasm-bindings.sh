@@ -16,13 +16,13 @@ git -C rust_modules/matrix-rust-sdk reset --hard HEAD
 echo "==> 4: unshallow (needed for patch context)"
 git -C rust_modules/matrix-rust-sdk fetch --unshallow || git -C rust_modules/matrix-rust-sdk fetch --depth=1000 || true
 
-echo "==> 5: apply uniffi 0.29.4 downgrade patch"
-git -C rust_modules/matrix-rust-sdk apply ../../patches/0001-Downgrade-uniffi-to-0.29.4.patch \
-  && echo "    ok" || { echo "    PATCH FAILED"; exit 1; }
+# NOTE: the uniffi-0.29.4 downgrade patch (0001) is intentionally dropped for the
+# 0.17 bump — ubrn 0.31.0-3 targets uniffi 0.31 natively, matching 0.17's uniffi
+# 0.31, so no downgrade is needed (see docs/sdk-bump-0.17-runbook.md step 4).
 
-echo "==> 5a2: expose QrCodeData::to_bytes in the FFI (needed to render the login QR)"
-git -C rust_modules/matrix-rust-sdk apply ../../patches/0002-expose-qrcodedata-to-bytes.patch \
-  && echo "    ok" || echo "    to_bytes patch FAILED"
+# NOTE: patch 0002 (expose QrCodeData::to_bytes) is dropped for the 0.17 bump —
+# `QrCodeData::to_bytes` is now provided upstream in 0.17 (qr_code.rs), so
+# re-adding it would be a duplicate method definition. Nothing to apply.
 
 echo "==> 5a3: wasm-aware sleep in RFC8628 device-code exchange (tokio::time::sleep traps on wasm)"
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0003-wasm-aware-device-code-sleep.patch \
@@ -35,6 +35,12 @@ git -C rust_modules/matrix-rust-sdk apply ../../patches/0004-surface-qr-login-er
 echo "==> 5a5: url-safe QR device id (avoid '/'+'+' so grant-side GET /devices/{id} matches)"
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0005-url-safe-device-id.patch \
   && echo "    ok" || echo "    url-safe-device-id patch FAILED"
+
+echo "==> 5a6: drop the unconditional matrix-sdk/experimental-search feature (0.17 forces"
+echo "         it in the ffi dep array; it pulls tantivy→fs4→rustix→errno which does NOT"
+echo "         build on wasm32-unknown-unknown). Search is unused by the Player."
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0006-drop-experimental-search-wasm-incompatible.patch \
+  && echo "    ok" || echo "    drop-experimental-search patch FAILED"
 
 echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
 LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs

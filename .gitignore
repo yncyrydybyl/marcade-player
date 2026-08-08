@@ -19,6 +19,9 @@ rust_modules/
 .DS_Store
 *.log
 
+# Local scratch (SDK-bump backups, throwaway wasm, etc.)
+scratchpad/
+
 # Test artifacts
 e2e/.shots/
 test-results/

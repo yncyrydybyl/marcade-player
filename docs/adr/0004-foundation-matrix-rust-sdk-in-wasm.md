@@ -33,3 +33,19 @@ implement the `WidgetDriver` ourselves against `matrix-widget-api`.
 - The Widget Driver being in `matrix-sdk-ffi` with `defaultFeatures: false` means
   the widget feature must be explicitly enabled when building the FFI — which feeds
   directly into ADR 0005.
+
+## Update (2026-08-07): bump to matrix-rust-sdk 0.17.0
+
+Bumped the vendored SDK from **0.15.0 → 0.17.0** (`cf099deb2…`) to pull the
+`EventCacheStore`/`LinkedChunk` IndexedDB query fixes (#6061 / #5933 / #6200),
+which **resolved the firefox-only `index out of bounds` wasm panic** (see
+`docs/ess-e2e-drift.md`). Version/feature deltas relevant to this ADR:
+
+- **uniffi 0.30 → 0.31** (the toolchain wall this bump had to clear; see ADR 0005).
+- **Build features:** `matrix-sdk-ffi` dropped its `native-tls` / `rustls-tls`
+  feature toggles in 0.17 (TLS is now hardcoded to reqwest+rustls, browser-provided
+  on wasm), so the trimmed feature set is now **`js,indexeddb`** (was
+  `native-tls,js,indexeddb`). `defaultFeatures: false` still holds.
+- **wasm-bindgen CLI** must match the SDK's pinned `wasm-bindgen` crate
+  (**0.2.114** at 0.17) — the build's `wasm-bindgen` post-processing enforces an
+  exact schema-version match.

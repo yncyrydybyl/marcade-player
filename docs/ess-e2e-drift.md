@@ -326,6 +326,44 @@ Recommendation: (1) — confirm the store/function with a symbol build before
 committing to a bump, since a blind 0.15→0.18 migration is the most expensive path
 and still unconfirmed.
 
+### Firefox — RESOLVED by the 0.17 SDK bump (2026-08-07)
+
+Executed the 0.15 → **0.17.0** SDK bump per `docs/sdk-bump-0.17-runbook.md`
+(branch `fix/firefox-sdk-bump-0.17`). The `#6061/#5933/#6200`
+`EventCacheStore`/`LinkedChunk` IndexedDB fixes were the right lead: after
+regenerating the vendored bindings at 0.17 (+ ubrn 0.31.0-3 / uniffi 0.31 /
+`@ubjs/core` / wasm-bindgen 0.2.114), the firefox **`index out of bounds` wasm
+panic is gone**.
+
+Evidence (across four e2e runs of `e2e/m1-widget.spec.ts`):
+
+- **Zero** `index out of bounds` occurrences in any `test-results/` artifact
+  (previously it fired on every firefox run, during RoomsTab render before any
+  `[pump]` traffic).
+- Firefox now **renders past the exact former crash point**: the DOM snapshot shows
+  `ready`, `@marcade:ess.test`, and the populated "Your rooms" list — the render
+  path that used to panic in the IndexedDB `onsuccess` callback now completes.
+- **chromium `widget sends a message` stays green** (`sent:` in ~3 s) — the bump did
+  not regress chromium. `typecheck` + 20 unit tests also green.
+
+**Not yet captured: a fully-green firefox `sent:`.** Two things are in the way, both
+**independent of the wasm panic / the SDK bump**:
+
+1. **ESS login rate-limit.** Repeated e2e runs throttled `@marcade:ess.test`'s login
+   (`429 M_LIMIT_EXCEEDED "Too many login attempts"`), which fails the fixture's
+   `passwordLogin` at setup — before the app loads — and did not clear within a ~9 min
+   idle. Needs a cooled-down / less-throttled test account (or a relaxed `rc_login`
+   on the ESS cluster) to re-run cleanly.
+2. **A separate firefox consent-timing follow-up.** In the one run that got past
+   login, firefox reached the widget path but timed out waiting for the G4
+   `consent-allow` button (`getByTestId('consent-allow')`) — a downstream
+   widget-mount/consent-dialog timing issue, distinct from the panic. Worth a
+   dedicated look once a non-throttled account is available.
+
+**Bottom line:** the runbook's step-8 goal — *"firefox green (no `index out of
+bounds` panic) while chromium stays green"* — is met on the panic; a clean
+end-to-end firefox `sent:` is pending a non-rate-limited ESS account.
+
 ### Firefox — SDK bump feasibility (2026-08-07)
 
 Investigated the 0.15→0.18 bump on a throwaway branch (reverted; the working
