@@ -96,15 +96,25 @@ export async function wipeMatrixStores(): Promise<void> {
     }
   }
   if (names.length === 0) {
+    // Fallback when databases() is unavailable. Names the rust-sdk derives from
+    // STORE_NAME: 0.17 uses `<name>`, `<name>::event_cache`, `<name>::media`;
+    // 0.15 split crypto/state into `<name>::matrix-sdk-*`. Cover both.
     names = [
+      STORE_NAME,
+      `${STORE_NAME}::event_cache`,
+      `${STORE_NAME}::media`,
       `${STORE_NAME}::matrix-sdk-crypto`,
       `${STORE_NAME}::matrix-sdk-crypto-meta`,
       `${STORE_NAME}::matrix-sdk-state`,
     ];
   }
   await Promise.all(
+    // Every database the SDK derives from STORE_NAME — `marcade` itself and any
+    // `marcade::*`. The 0.17 bump renamed these (no more `matrix-sdk` in the
+    // name), so match on the STORE_NAME prefix, not a substring, or the wipe
+    // silently deletes nothing and a stale Olm account survives.
     names
-      .filter((n) => n.includes("matrix-sdk"))
+      .filter((n) => n === STORE_NAME || n.startsWith(`${STORE_NAME}::`))
       .map(
         (n) =>
           new Promise<void>((resolve) => {
@@ -240,6 +250,44 @@ export function clearRecoveryDismissed(): void {
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * Deferred crypto-store wipe for logout (issue #6).
+ *
+ * A logout wants to wipe the rust-sdk crypto/state IndexedDB so the next login
+ * starts clean. But the still-live client holds those databases open, so
+ * `deleteDatabase` would fire `onblocked` and leave them intact — and a leftover
+ * Olm account then makes the next QR login fail with MismatchedAccount (see
+ * `wipeMatrixStores`). So logout instead *requests* a wipe and reloads: a fresh
+ * page holds no handles, and `consumeWipeOnBoot()` runs the wipe on next boot.
+ * Uses sessionStorage so the request never outlives the tab.
+ */
+const WIPE_ON_BOOT_KEY = "marcade.wipeOnBoot.v1";
+
+export function requestWipeOnBoot(): void {
+  try {
+    sessionStorage.setItem(WIPE_ON_BOOT_KEY, "1");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** If a wipe was requested before the last reload, run it once and clear it. */
+export async function consumeWipeOnBoot(): Promise<void> {
+  let flagged = false;
+  try {
+    flagged = sessionStorage.getItem(WIPE_ON_BOOT_KEY) === "1";
+  } catch {
+    return;
+  }
+  if (!flagged) return;
+  try {
+    sessionStorage.removeItem(WIPE_ON_BOOT_KEY);
+  } catch {
+    /* ignore */
+  }
+  await wipeMatrixStores();
 }
 
 /**

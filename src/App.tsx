@@ -11,10 +11,12 @@ import {
   buildClient,
   clearPersistedSession,
   clearRecoveryDismissed,
+  consumeWipeOnBoot,
   hasPersistedSession,
   isRecoveryDismissed,
   markRecoveryDismissed,
   persistSession,
+  requestWipeOnBoot,
   restoreFromToken,
   restorePersistedSession,
   startQrLogin,
@@ -278,6 +280,32 @@ export function App() {
     );
   }, []);
 
+  // Complete a pending logout: if the previous session requested a crypto-store
+  // wipe before reloading (see `logout`), run it now that no client holds the
+  // IndexedDB handles open. No-op on a normal boot.
+  useEffect(() => {
+    void consumeWipeOnBoot();
+  }, []);
+
+  // Sign out (issue #6): revoke the session server-side (best-effort, so the
+  // device is dropped and doesn't count toward the MAS device limit), forget the
+  // persisted session + recovery flag, then reload with a deferred store wipe.
+  // The reload releases the crypto/state IndexedDB the live client holds open so
+  // the wipe (and the next login) start from a genuinely clean store.
+  const logout = useCallback(async () => {
+    try {
+      await client?.logout?.();
+    } catch (e) {
+      // Offline or an already-expired token still logs out locally.
+      // eslint-disable-next-line no-console
+      console.warn("server logout failed; signing out locally anyway:", e);
+    }
+    clearPersistedSession();
+    clearRecoveryDismissed();
+    requestWipeOnBoot();
+    window.location.reload();
+  }, [client]);
+
   // Once authenticated, resolve session info and load the room list.
   const refreshRooms = useCallback(async () => {
     if (!client || !sessionInfo) return;
@@ -509,9 +537,19 @@ export function App() {
             {bindingsLabel}
           </span>
           {session && (
-            <span className="mc-user" title={session} data-testid="session-user">
-              {session}
-            </span>
+            <>
+              <span className="mc-user" title={session} data-testid="session-user">
+                {session}
+              </span>
+              <button
+                type="button"
+                className="mc-btn mc-btn-secondary mc-btn-inline"
+                data-testid="logout"
+                onClick={() => void logout()}
+              >
+                Sign out
+              </button>
+            </>
           )}
         </div>
       </header>
