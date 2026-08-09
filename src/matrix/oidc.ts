@@ -199,7 +199,15 @@ export async function loginWithOidcPopup(
 
   let start: OidcAuthStart;
   try {
-    start = await startOidcLogin(config, opts);
+    // Bound the setup (store wipe + client build + dynamic registration). If it
+    // hangs — e.g. a leftover client from an earlier attempt is holding the
+    // IndexedDB open so building a fresh store blocks — surface an actionable
+    // error instead of leaving the popup stuck on the placeholder forever.
+    start = await withTimeout(
+      startOidcLogin(config, opts),
+      OIDC_SETUP_TIMEOUT_MS,
+      "Sign-in is taking too long to start. Reload the page and try again.",
+    );
   } catch (e) {
     try {
       popup.close();
@@ -289,6 +297,26 @@ export function readOidcError(url?: string): string | null {
 }
 
 // ── internals ────────────────────────────────────────────────────────────────
+
+/** How long to wait for OIDC setup before assuming it has hung (see above). */
+const OIDC_SETUP_TIMEOUT_MS = 25_000;
+
+/** Reject with `message` if `p` hasn't settled within `ms`. */
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(message)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
 
 /** Lazily obtain the `Create` OAuthPrompt enum instance from the bindings. */
 async function createRegisterPrompt(): Promise<unknown> {

@@ -103,6 +103,11 @@ export function App() {
   // visible; the modal key dialog only opens when the user chooses to enter it.
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [session, setSession] = useState<string>("");
+  // Guards against a second login run while one is already in flight. A repeated
+  // click would build a second client against the same IndexedDB store while the
+  // first still holds it open, which can deadlock the store open (the popup then
+  // hangs on its placeholder). One login at a time.
+  const [loggingIn, setLoggingIn] = useState(false);
   // True while we attempt to restore a persisted session on startup (G1) — keeps
   // the login card from flashing before restore resolves.
   const [restoring, setRestoring] = useState<boolean>(() => {
@@ -192,6 +197,8 @@ export function App() {
   }, [bindings]);
 
   const login = async () => {
+    if (loggingIn) return;
+    setLoggingIn(true);
     setError("");
     setUserCode("");
     try {
@@ -233,6 +240,8 @@ export function App() {
       // eslint-disable-next-line no-console
       console.error("QR login failed:", e);
       setError(formatLoginError(e));
+    } finally {
+      setLoggingIn(false);
     }
   };
 
@@ -240,6 +249,8 @@ export function App() {
   // fresh, unverified device with no cross-signing/backup secrets, so we gate the
   // recovery dialog afterwards when the device can't yet decrypt E2EE.
   const loginSso = async () => {
+    if (loggingIn) return;
+    setLoggingIn(true);
     setError("");
     setUserCode("");
     try {
@@ -265,6 +276,8 @@ export function App() {
       // eslint-disable-next-line no-console
       console.error("SSO login failed:", e);
       setError(formatLoginError(e));
+    } finally {
+      setLoggingIn(false);
     }
   };
 
@@ -419,7 +432,13 @@ export function App() {
 
       {bindings === "ready" ? (
         <div>
-          <button type="button" className="mc-btn mc-btn-primary" data-testid="qr-login" onClick={login}>
+          <button
+            type="button"
+            className="mc-btn mc-btn-primary"
+            data-testid="qr-login"
+            onClick={login}
+            disabled={loggingIn}
+          >
             Log in with QR code
           </button>
           <button
@@ -427,8 +446,9 @@ export function App() {
             className="mc-btn mc-btn-secondary"
             data-testid="sso-login"
             onClick={loginSso}
+            disabled={loggingIn}
           >
-            Log in with SSO
+            {loggingIn ? "Signing in…" : "Log in with SSO"}
           </button>
           <span className="mc-phase" data-testid="qr-phase">
             {phase}
