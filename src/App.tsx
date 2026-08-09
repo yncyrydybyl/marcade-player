@@ -10,7 +10,10 @@ import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
 import {
   buildClient,
   clearPersistedSession,
+  clearRecoveryDismissed,
   hasPersistedSession,
+  isRecoveryDismissed,
+  markRecoveryDismissed,
   persistSession,
   restoreFromToken,
   restorePersistedSession,
@@ -165,6 +168,16 @@ export function App() {
       if (c) {
         setSession(String((await c.userId?.()) ?? ""));
         setClient(c);
+        // A restored SSO session may still be an unverified device that can't
+        // decrypt E2EE — re-surface the recovery banner unless dismissed here.
+        try {
+          const dev = c.deviceId?.() ?? "";
+          if (!isDeviceUsable(readEncryptionStatus(getEncryption(c))) && !isRecoveryDismissed(dev)) {
+            setShowRecovery(true);
+          }
+        } catch {
+          /* recovery gating is best-effort */
+        }
       }
       setRestoring(false);
     })().catch(() => {
@@ -239,7 +252,10 @@ export function App() {
       setSession(String((await c.userId?.()) ?? ""));
       setClient(c);
       try {
-        if (!isDeviceUsable(readEncryptionStatus(getEncryption(c)))) setShowRecovery(true);
+        const dev = c.deviceId?.() ?? "";
+        if (!isDeviceUsable(readEncryptionStatus(getEncryption(c))) && !isRecoveryDismissed(dev)) {
+          setShowRecovery(true);
+        }
       } catch {
         // Recovery gating is best-effort; never block a successful login on it.
       }
@@ -529,7 +545,14 @@ export function App() {
               type="button"
               className="mc-btn mc-btn-secondary"
               data-testid="recovery-dismiss"
-              onClick={() => setShowRecovery(false)}
+              onClick={() => {
+                try {
+                  markRecoveryDismissed(client?.deviceId?.() ?? "");
+                } catch {
+                  /* ignore */
+                }
+                setShowRecovery(false);
+              }}
             >
               Later
             </button>
@@ -573,6 +596,7 @@ export function App() {
           <RecoveryDialog
             client={client}
             onVerified={() => {
+              clearRecoveryDismissed();
               setRecoveryOpen(false);
               setShowRecovery(false);
             }}

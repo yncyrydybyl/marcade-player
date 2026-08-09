@@ -211,6 +211,38 @@ export function clearPersistedSession(): void {
 }
 
 /**
+ * "Skip recovery for now" is remembered per device (ADR 0011): a non-QR login
+ * leaves the device unverified, and we nudge the user to enter their recovery
+ * key via a banner. Once they dismiss it we keep it dismissed for that device
+ * (across reloads) so it doesn't nag; it clears when recovery actually succeeds.
+ */
+const RECOVERY_DISMISS_KEY = "marcade.recovery.dismissed.v1";
+
+export function markRecoveryDismissed(deviceId: string): void {
+  try {
+    localStorage.setItem(RECOVERY_DISMISS_KEY, deviceId);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isRecoveryDismissed(deviceId: string): boolean {
+  try {
+    return localStorage.getItem(RECOVERY_DISMISS_KEY) === deviceId;
+  } catch {
+    return false;
+  }
+}
+
+export function clearRecoveryDismissed(): void {
+  try {
+    localStorage.removeItem(RECOVERY_DISMISS_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
  * Restore a client from the persisted session, or null if there is nothing to
  * restore. On any failure the stored session is cleared so the user cleanly
  * falls back to QR login rather than getting stuck.
