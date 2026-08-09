@@ -73,6 +73,12 @@ export interface OidcStartOptions {
   additionalScopes?: string[];
   /** Abort the whole flow (also closes the popup in {@link loginWithOidcPopup}). */
   signal?: AbortSignal;
+  /**
+   * Progress callback for the setup phases (store wipe → client build → contact
+   * homeserver). {@link loginWithOidcPopup} uses it to update the popup text so a
+   * hang is visible where it happens. Also mirrored to console.debug.
+   */
+  onStep?: (step: string) => void;
 }
 
 /** Handle for an in-flight OIDC flow: the live client + how to complete/abort it. */
@@ -104,10 +110,18 @@ export async function startOidcLogin(
   config: OidcLoginConfig,
   opts: OidcStartOptions = {},
 ): Promise<OidcAuthStart> {
+  const step = (s: string) => {
+    // eslint-disable-next-line no-console
+    console.debug("marcade-sso:", s);
+    opts.onStep?.(s);
+  };
+
   // Fresh store for a fresh identity (mirrors login.ts `login`).
+  step("Preparing your session…");
   await wipeMatrixStores();
   clearPersistedSession();
 
+  step("Starting the Matrix client…");
   const client = await buildClient(HOMESERVER);
 
   const oauthConfiguration = {
@@ -123,6 +137,7 @@ export async function startOidcLogin(
 
   const prompt = opts.register ? await createRegisterPrompt() : undefined;
 
+  step("Contacting your homeserver…");
   const authorizationData = await client.urlForOauth(
     oauthConfiguration,
     prompt,
@@ -132,6 +147,7 @@ export async function startOidcLogin(
     opts.signal ? { signal: opts.signal } : undefined,
   );
 
+  step("Opening the sign-in page…");
   const loginUrl: string = authorizationData.loginUrl();
   return { client, authorizationData, loginUrl };
 }
@@ -195,16 +211,17 @@ export async function loginWithOidcPopup(
   if (!popup) {
     throw new Error("Couldn’t open the sign-in window — allow pop-ups for this site and try again.");
   }
-  writePopupPlaceholder(popup);
+  setPopupText(popup, "Connecting to your homeserver…");
 
   let start: OidcAuthStart;
   try {
     // Bound the setup (store wipe + client build + dynamic registration). If it
     // hangs — e.g. a leftover client from an earlier attempt is holding the
     // IndexedDB open so building a fresh store blocks — surface an actionable
-    // error instead of leaving the popup stuck on the placeholder forever.
+    // error instead of leaving the popup stuck on the placeholder forever. The
+    // onStep text lands in the popup so a hang is visible where it happens.
     start = await withTimeout(
-      startOidcLogin(config, opts),
+      startOidcLogin(config, { ...opts, onStep: (s) => setPopupText(popup, s) }),
       OIDC_SETUP_TIMEOUT_MS,
       "Sign-in is taking too long to start. Reload the page and try again.",
     );
@@ -230,15 +247,17 @@ export async function loginWithOidcPopup(
 }
 
 /**
- * Friendly holding content while dynamic registration + urlForOauth run.
+ * Show holding/progress text in the popup while setup runs.
  *
  * NB: set this via the DOM, NOT document.write. `document.write` on the fresh
  * about:blank leaves the parser stream open, and real Firefox/Safari then defer
  * the later `location.href` navigation until the stream closes — so the popup
  * gets stuck showing this placeholder forever and never reaches MAS. Touching
- * the already-parsed about:blank document instead leaves navigation free.
+ * the already-parsed about:blank document instead leaves navigation free. The
+ * live step text also makes a hang visible: whatever line the popup freezes on
+ * is the phase that stalled.
  */
-function writePopupPlaceholder(popup: Window): void {
+function setPopupText(popup: Window, text: string): void {
   try {
     const doc = popup.document;
     doc.title = "Signing in…";
@@ -246,11 +265,11 @@ function writePopupPlaceholder(popup: Window): void {
     if (body) {
       body.style.cssText =
         "margin:0;display:grid;place-items:center;height:100vh;" +
-        "font:16px system-ui,sans-serif;color:#444";
-      body.textContent = "Connecting to your homeserver…";
+        "font:16px system-ui,sans-serif;color:#444;text-align:center;padding:1rem";
+      body.textContent = text;
     }
   } catch {
-    /* placeholder is cosmetic — never let it block login */
+    /* cosmetic — never let it block login */
   }
 }
 
