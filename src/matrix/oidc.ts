@@ -185,9 +185,32 @@ export async function loginWithOidcPopup(
   config: OidcLoginConfig,
   opts: OidcStartOptions = {},
 ): Promise<any> {
-  const start = await startOidcLogin(config, opts);
+  // Open the popup NOW, synchronously in the click handler's tick. `window.open`
+  // is only allowed while the user gesture is active; `startOidcLogin` below is
+  // async (store wipe + client build + dynamic client registration round-trip),
+  // and opening the popup after those awaits gets silently blocked by the
+  // browser (Firefox/Safari especially) — the "SSO does nothing" symptom. So we
+  // open a blank popup up front and navigate it to MAS once the URL is ready.
+  const popup = window.open("about:blank", "marcade-oidc-login", "popup,width=520,height=680");
+  if (!popup) {
+    throw new Error("Couldn’t open the sign-in window — allow pop-ups for this site and try again.");
+  }
+  writePopupPlaceholder(popup);
+
+  let start: OidcAuthStart;
   try {
-    const callbackUrl = await runOidcPopup(start.loginUrl, opts.signal);
+    start = await startOidcLogin(config, opts);
+  } catch (e) {
+    try {
+      popup.close();
+    } catch {
+      /* ignore */
+    }
+    throw e;
+  }
+
+  try {
+    const callbackUrl = await runOidcPopup(popup, start.loginUrl, opts.signal);
     if (readOidcError(callbackUrl)) {
       throw new Error(`OIDC login failed: ${readOidcError(callbackUrl)}`);
     }
@@ -195,6 +218,19 @@ export async function loginWithOidcPopup(
   } catch (e) {
     await abortOidcLogin(start.client, start.authorizationData);
     throw e;
+  }
+}
+
+/** Friendly holding content while dynamic registration + urlForOauth run. */
+function writePopupPlaceholder(popup: Window): void {
+  try {
+    popup.document.write(
+      "<!doctype html><meta charset=utf-8><title>Signing in…</title>" +
+        "<body style='margin:0;display:grid;place-items:center;height:100vh;" +
+        "font:16px system-ui,sans-serif;color:#444'>Connecting to your homeserver…</body>",
+    );
+  } catch {
+    /* about:blank is same-origin, but never let this block login */
   }
 }
 
@@ -273,18 +309,17 @@ function safeOrigin(): string | undefined {
 }
 
 /**
- * Open `loginUrl` in a popup and resolve with the callback URL it returns via
- * postMessage. Rejects if the popup is blocked, closed early, or `signal` aborts.
+ * Navigate an already-open popup to `loginUrl` and resolve with the callback URL
+ * it returns via postMessage. The popup is opened synchronously by the caller
+ * (see {@link loginWithOidcPopup}) so the browser doesn't block it; here we only
+ * point it at MAS. Rejects if the popup is closed early or `signal` aborts.
  */
-function runOidcPopup(loginUrl: string, signal?: AbortSignal): Promise<string> {
+function runOidcPopup(popup: Window, loginUrl: string, signal?: AbortSignal): Promise<string> {
   return new Promise<string>((resolve, reject) => {
-    const popup = window.open(
-      loginUrl,
-      "marcade-oidc-login",
-      "popup,width=520,height=680",
-    );
-    if (!popup) {
-      reject(new Error("OIDC popup was blocked — allow popups and retry."));
+    try {
+      popup.location.href = loginUrl;
+    } catch (e) {
+      reject(new Error(`Couldn’t open the sign-in page: ${String((e as Error)?.message ?? e)}`));
       return;
     }
 
