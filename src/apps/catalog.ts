@@ -141,3 +141,105 @@ export const CATALOG: WidgetApp[] = [
     custom: true,
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Live catalog from marcade.store (Phase 3).
+//
+// The store publishes catalog.json + hosts each widget bundle at
+// /apps/<id>/latest/. We fetch it at runtime and turn the *hosted* entries into
+// installable WidgetApps with real URLs, replacing the `.example` placeholders
+// above. On any failure the static CATALOG is used unchanged.
+// ---------------------------------------------------------------------------
+
+export const STORE_CATALOG_URL = "https://marcade.store/catalog.json";
+
+interface StoreCatalogEntry {
+  id: string;
+  name: string;
+  summary?: string;
+  version?: string;
+  trust_level?: string;
+  hosted?: boolean;
+  backend_required?: boolean;
+  /** Absolute URL of the hosted bundle, e.g. https://marcade.store/apps/<id>/latest/. */
+  app_url?: string;
+}
+
+interface StoreCatalog {
+  generated?: string;
+  widgets?: StoreCatalogEntry[];
+}
+
+/** Presentation defaults per known store id; fallback for anything else. */
+const STORE_META: Record<string, { emoji: string; category: WidgetCategory }> = {
+  "net.nordeck.neoboard": { emoji: "🎨", category: "Collaboration" },
+  "net.nordeck.poll": { emoji: "📊", category: "Productivity" },
+  "net.nordeck.barcamp": { emoji: "🗂️", category: "Productivity" },
+  "de.dtn10.matrix-search": { emoji: "🔎", category: "Utility" },
+};
+
+/**
+ * Widget-spec template appended to a hosted bundle URL so the matrix-widget
+ * toolkit receives the params it needs (widgetId/user/room/base/device + client
+ * theme). Placeholders are resolved by `widget/template.ts` at install time.
+ */
+const STORE_URL_TEMPLATE =
+  "#/?theme=$org.matrix.msc2873.client_theme" +
+  "&matrix_user_id=$matrix_user_id" +
+  "&matrix_room_id=$matrix_room_id" +
+  "&matrix_widget_id=$matrix_widget_id" +
+  "&matrix_display_name=$matrix_display_name" +
+  "&matrix_avatar_url=$matrix_avatar_url" +
+  "&matrix_client_id=$org.matrix.msc2873.client_id" +
+  "&matrix_client_language=$org.matrix.msc2873.client_language" +
+  "&matrix_client_theme=$org.matrix.msc2873.client_theme" +
+  "&matrix_base_url=$org.matrix.msc4039.matrix_base_url" +
+  "&matrix_device_id=$org.matrix.msc3819.matrix_device_id";
+
+function storeEntryToApp(e: StoreCatalogEntry): WidgetApp | null {
+  if (!e.hosted || !e.app_url) return null; // only installable, self-contained bundles
+  const meta = STORE_META[e.id] ?? { emoji: "🧩", category: "Collaboration" as WidgetCategory };
+  const notes: string[] = [];
+  if (e.trust_level && e.trust_level !== "verified") notes.push(`${e.trust_level} widget`);
+  if (e.backend_required) notes.push("needs a backend");
+  return {
+    id: e.id,
+    name: e.name,
+    tagline: e.summary ?? "",
+    category: meta.category,
+    emoji: meta.emoji,
+    url: e.app_url.replace(/\/+$/, "/") + STORE_URL_TEMPLATE,
+    type: "m.custom",
+    note: notes.length ? `From marcade.store — ${notes.join(", ")}.` : "Hosted on marcade.store.",
+  };
+}
+
+/**
+ * Fetch the live store catalog and return installable WidgetApps, or [] on any
+ * failure (network, non-200, bad shape) so callers can fall back to `CATALOG`.
+ */
+export async function fetchStoreCatalog(signal?: AbortSignal): Promise<WidgetApp[]> {
+  try {
+    const res = await fetch(STORE_CATALOG_URL, { signal });
+    if (!res.ok) return [];
+    const data = (await res.json()) as StoreCatalog;
+    return (data.widgets ?? [])
+      .map(storeEntryToApp)
+      .filter((a): a is WidgetApp => a !== null);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Merge the live store apps with the static curated list: hosted store widgets
+ * first, then the static entries that are NOT `.example` placeholders (the real
+ * curated ones like Element Call, Jitsi, Etherpad, Expenses, Custom URL). The
+ * placeholder Nordeck entries are dropped once the store supplies the real ones.
+ */
+export function mergeCatalog(store: WidgetApp[]): WidgetApp[] {
+  if (store.length === 0) return CATALOG;
+  const storeIds = new Set(store.map((a) => a.id));
+  const curated = CATALOG.filter((a) => !a.url.includes(".example") && !storeIds.has(a.id));
+  return [...store, ...curated];
+}

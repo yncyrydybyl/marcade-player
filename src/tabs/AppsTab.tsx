@@ -2,8 +2,8 @@
  * "Apps" tab — the curated widget catalog. Pick an app and drop it into an
  * existing room or a freshly created one. Custom apps prompt for a URL.
  */
-import { useState } from "react";
-import { CATALOG, type WidgetApp } from "../apps/catalog";
+import { useEffect, useState } from "react";
+import { CATALOG, fetchStoreCatalog, mergeCatalog, type WidgetApp } from "../apps/catalog";
 import { addWidgetToRoom, createRoom, type RoomSummary, type SessionInfo } from "../matrix/api";
 
 interface Props {
@@ -134,6 +134,14 @@ function AddDialog({
 
 export function AppsTab({ session, rooms, onAdded }: Props) {
   const [selected, setSelected] = useState<WidgetApp | null>(null);
+  // Start from the static curated list, then fold in the live marcade.store
+  // catalog (Phase 3). On fetch failure the static list stands.
+  const [apps, setApps] = useState<WidgetApp[]>(CATALOG);
+  useEffect(() => {
+    const ac = new AbortController();
+    fetchStoreCatalog(ac.signal).then((store) => setApps(mergeCatalog(store)));
+    return () => ac.abort();
+  }, []);
 
   return (
     <div className="mc-tab" data-testid="apps-tab">
@@ -147,7 +155,7 @@ export function AppsTab({ session, rooms, onAdded }: Props) {
       {!session && <p className="mc-muted">Sign in (Rooms tab) to add apps to your rooms.</p>}
 
       <div className="mc-grid">
-        {CATALOG.map((app) => (
+        {apps.map((app) => (
           <button
             key={app.id}
             type="button"
