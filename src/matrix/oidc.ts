@@ -221,16 +221,28 @@ export async function loginWithOidcPopup(
   }
 }
 
-/** Friendly holding content while dynamic registration + urlForOauth run. */
+/**
+ * Friendly holding content while dynamic registration + urlForOauth run.
+ *
+ * NB: set this via the DOM, NOT document.write. `document.write` on the fresh
+ * about:blank leaves the parser stream open, and real Firefox/Safari then defer
+ * the later `location.href` navigation until the stream closes — so the popup
+ * gets stuck showing this placeholder forever and never reaches MAS. Touching
+ * the already-parsed about:blank document instead leaves navigation free.
+ */
 function writePopupPlaceholder(popup: Window): void {
   try {
-    popup.document.write(
-      "<!doctype html><meta charset=utf-8><title>Signing in…</title>" +
-        "<body style='margin:0;display:grid;place-items:center;height:100vh;" +
-        "font:16px system-ui,sans-serif;color:#444'>Connecting to your homeserver…</body>",
-    );
+    const doc = popup.document;
+    doc.title = "Signing in…";
+    const body = doc.body;
+    if (body) {
+      body.style.cssText =
+        "margin:0;display:grid;place-items:center;height:100vh;" +
+        "font:16px system-ui,sans-serif;color:#444";
+      body.textContent = "Connecting to your homeserver…";
+    }
   } catch {
-    /* about:blank is same-origin, but never let this block login */
+    /* placeholder is cosmetic — never let it block login */
   }
 }
 
