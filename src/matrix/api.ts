@@ -54,8 +54,12 @@ interface StateEvent {
 }
 
 /** Fetch a room's full state (all state events), or [] on error. */
-async function fetchRoomState(s: SessionInfo, roomId: string): Promise<StateEvent[]> {
-  const res = await csFetch(s, `/rooms/${encodeURIComponent(roomId)}/state`);
+async function fetchRoomState(
+  s: SessionInfo,
+  roomId: string,
+  signal?: AbortSignal,
+): Promise<StateEvent[]> {
+  const res = await csFetch(s, `/rooms/${encodeURIComponent(roomId)}/state`, { signal });
   if (!res.ok) return [];
   return (await res.json()) as StateEvent[];
 }
@@ -82,21 +86,72 @@ function nameFromState(events: StateEvent[], roomId: string): string {
   return roomId;
 }
 
+/** Progress snapshot while {@link listRooms} streams rooms in. */
+export interface RoomsProgress {
+  /** Total joined rooms (known up front from `/joined_rooms`). */
+  total: number;
+  /** How many have finished loading so far. */
+  loaded: number;
+  /** The rooms loaded so far (a fresh array each tick, safe to store in state). */
+  rooms: RoomSummary[];
+}
+
+/** Concurrent per-room state fetches. Enough to be quick, few enough that an
+ * account with thousands of rooms doesn't melt the browser or get rate-limited. */
+const ROOM_FETCH_CONCURRENCY = 12;
+/** Don't flush progress to the UI more than ~4×/s (avoids re-render storms). */
+const PROGRESS_FLUSH_MS = 250;
+
 /**
  * List the user's joined rooms with their widgets, via the CS API
  * (`/joined_rooms` + per-room state). Independent of sliding-sync timing, so the
  * list is available immediately after login/restore.
+ *
+ * For accounts with thousands of rooms the naive `Promise.all` over every room's
+ * full state both hammered the server and showed nothing until the LAST room
+ * finished. Instead we learn the total immediately, then pull room state through
+ * a bounded worker pool, streaming partial results via `onProgress` so the list
+ * appears at once (with a count) and fills in. `signal` cancels in flight.
  */
-export async function listRooms(s: SessionInfo): Promise<RoomSummary[]> {
-  const res = await csFetch(s, `/joined_rooms`);
+export async function listRooms(
+  s: SessionInfo,
+  onProgress?: (p: RoomsProgress) => void,
+  signal?: AbortSignal,
+): Promise<RoomSummary[]> {
+  const res = await csFetch(s, `/joined_rooms`, { signal });
   if (!res.ok) return [];
   const ids = ((await res.json()) as { joined_rooms?: string[] }).joined_rooms ?? [];
-  return Promise.all(
-    ids.map(async (id) => {
-      const state = await fetchRoomState(s, id);
-      return { id, name: nameFromState(state, id), widgets: widgetsFromState(state) };
-    }),
+  const total = ids.length;
+  const rooms: RoomSummary[] = [];
+  onProgress?.({ total, loaded: 0, rooms: [] });
+  if (total === 0) return rooms;
+
+  let loaded = 0;
+  let cursor = 0;
+  let lastFlush = 0;
+  const flush = (force: boolean) => {
+    const now = Date.now();
+    if (force || now - lastFlush >= PROGRESS_FLUSH_MS) {
+      lastFlush = now;
+      onProgress?.({ total, loaded, rooms: rooms.slice() });
+    }
+  };
+
+  const worker = async () => {
+    while (cursor < ids.length) {
+      if (signal?.aborted) return;
+      const id = ids[cursor++];
+      const state = await fetchRoomState(s, id, signal).catch(() => [] as StateEvent[]);
+      rooms.push({ id, name: nameFromState(state, id), widgets: widgetsFromState(state) });
+      loaded++;
+      flush(false);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(ROOM_FETCH_CONCURRENCY, total) }, () => worker()),
   );
+  flush(true);
+  return rooms;
 }
 
 /** Create a fresh private room, returning its id. */

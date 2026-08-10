@@ -25,6 +25,7 @@ import {
 } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
 import { getSessionInfo, listRooms, type RoomSummary, type SessionInfo } from "./matrix/api";
+// Rooms load progressively (accounts can have thousands of rooms); track how many.
 import { resolveWidgetUrl } from "./widget/template";
 import type { DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
@@ -120,6 +121,10 @@ export function App() {
   const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
+  const [roomsProgress, setRoomsProgress] = useState<{ total: number; loaded: number }>({
+    total: 0,
+    loaded: 0,
+  });
   const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string; initAfterContentLoad: boolean } | null>(null);
 
   // TEST-ONLY restore path (ADR 0008 keeps production QR-only).
@@ -323,8 +328,12 @@ export function App() {
   const refreshRooms = useCallback(async () => {
     if (!client || !sessionInfo) return;
     setRoomsLoading(true);
+    setRoomsProgress({ total: 0, loaded: 0 });
     try {
-      setRooms(await listRooms(sessionInfo));
+      await listRooms(sessionInfo, (p) => {
+        setRooms(p.rooms);
+        setRoomsProgress({ total: p.total, loaded: p.loaded });
+      });
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
     } finally {
@@ -335,20 +344,28 @@ export function App() {
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
+    const ac = new AbortController();
     (async () => {
       const info = await getSessionInfo(client, HOMESERVER);
       if (cancelled) return;
       setSessionInfo(info);
       setRoomsLoading(true);
+      setRoomsProgress({ total: 0, loaded: 0 });
       void startSync(client).catch(() => {});
-      const rs = await listRooms(info).catch(() => []);
-      if (!cancelled) {
-        setRooms(rs);
-        setRoomsLoading(false);
-      }
+      await listRooms(
+        info,
+        (p) => {
+          if (cancelled) return;
+          setRooms(p.rooms);
+          setRoomsProgress({ total: p.total, loaded: p.loaded });
+        },
+        ac.signal,
+      ).catch(() => {});
+      if (!cancelled) setRoomsLoading(false);
     })().catch((e) => setError(String((e as Error)?.message ?? e)));
     return () => {
       cancelled = true;
+      ac.abort();
     };
   }, [client]);
 
@@ -619,7 +636,14 @@ export function App() {
 
         {tab === "rooms" &&
           (client ? (
-            <RoomsTab rooms={rooms} loading={roomsLoading} onRefresh={refreshRooms} onOpen={openWidget} />
+            <RoomsTab
+              rooms={rooms}
+              loading={roomsLoading}
+              total={roomsProgress.total}
+              loaded={roomsProgress.loaded}
+              onRefresh={refreshRooms}
+              onOpen={openWidget}
+            />
           ) : restoring ? (
             <div className="mc-card" data-testid="restoring">
               <p className="mc-muted">Restoring your session…</p>
