@@ -154,6 +154,63 @@ export async function listRooms(
   return rooms;
 }
 
+/**
+ * Sync filter that returns, for every joined room, just its widget + name state
+ * and no timeline/among the other noise. One `/sync` replaces thousands of
+ * per-room `/state` calls when surfacing widget rooms across a large account.
+ */
+const WIDGET_SCAN_FILTER = {
+  presence: { not_types: ["*"] },
+  account_data: { not_types: ["*"] },
+  room: {
+    timeline: { limit: 0 },
+    ephemeral: { not_types: ["*"] },
+    account_data: { not_types: ["*"] },
+    state: {
+      lazy_load_members: true,
+      types: [...WIDGET_STATE_TYPES, "m.room.name", "m.room.canonical_alias"],
+    },
+  },
+};
+
+/**
+ * List joined rooms with their widgets via a single filtered `/sync` instead of
+ * one `/state` request per room. This is the scalable path for accounts with
+ * thousands of rooms: the server returns every room's name + widget state in one
+ * response, from which we build the summaries and (client-side) surface the ones
+ * that actually carry a widget. Falls back to {@link listRooms} on the caller's
+ * side if the server rejects the request.
+ *
+ * `onProgress` fires the total up front (from `/joined_rooms`) so the UI can show
+ * a count immediately, then once more with the parsed rooms. `signal` cancels.
+ */
+export async function listRoomsViaSync(
+  s: SessionInfo,
+  onProgress?: (p: RoomsProgress) => void,
+  signal?: AbortSignal,
+): Promise<RoomSummary[]> {
+  // Instant count so the UI isn't blank while /sync computes.
+  const jr = await csFetch(s, `/joined_rooms`, { signal });
+  const total = jr.ok
+    ? (((await jr.json()) as { joined_rooms?: string[] }).joined_rooms ?? []).length
+    : 0;
+  onProgress?.({ total, loaded: 0, rooms: [] });
+
+  const filter = encodeURIComponent(JSON.stringify(WIDGET_SCAN_FILTER));
+  const res = await csFetch(s, `/sync?timeout=0&filter=${filter}`, { signal });
+  if (!res.ok) throw new Error(`sync scan failed: ${res.status} ${await res.text()}`);
+  const data = (await res.json()) as {
+    rooms?: { join?: Record<string, { state?: { events?: StateEvent[] } }> };
+  };
+  const join = data.rooms?.join ?? {};
+  const rooms: RoomSummary[] = Object.entries(join).map(([id, r]) => {
+    const events = r.state?.events ?? [];
+    return { id, name: nameFromState(events, id), widgets: widgetsFromState(events) };
+  });
+  onProgress?.({ total: total || rooms.length, loaded: rooms.length, rooms });
+  return rooms;
+}
+
 /** Create a fresh private room, returning its id. */
 export async function createRoom(s: SessionInfo, name: string): Promise<string> {
   const res = await csFetch(s, `/createRoom`, {

@@ -24,9 +24,19 @@ import {
   type QrPhase,
 } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
-import { getSessionInfo, listRooms, type RoomSummary, type SessionInfo } from "./matrix/api";
+import {
+  addWidgetToRoom,
+  createRoom,
+  fetchRoomWidgets,
+  getSessionInfo,
+  listRooms,
+  listRoomsViaSync,
+  type RoomSummary,
+  type SessionInfo,
+} from "./matrix/api";
 // Rooms load progressively (accounts can have thousands of rooms); track how many.
 import { resolveWidgetUrl } from "./widget/template";
+import type { WidgetApp } from "./apps/catalog";
 import type { DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
 import { RoomsTab } from "./tabs/RoomsTab";
@@ -75,6 +85,31 @@ export function formatLoginError(e: unknown): string {
 /** The TEST-ONLY `#restore=…` token path is active (see the effect below). */
 function isRestoreUrl(): boolean {
   return new URLSearchParams(window.location.hash.slice(1)).has("restore");
+}
+
+/** A widget deep-link: `?widget=<url>&room=<roomId>` (query or hash form). */
+export interface WidgetDeepLink {
+  url: string;
+  /** Target room; when absent the fast path creates a fresh room. */
+  roomId?: string;
+}
+
+/**
+ * Read a widget deep-link off the current URL. This is Marcade's primary entry:
+ * a widget URL (and optionally a room) handed in so the app can drop it into a
+ * room immediately once the session is ready — no room-list scan required.
+ */
+export function readWidgetDeepLink(): WidgetDeepLink | null {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const h = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const url = q.get("widget") ?? h.get("widget");
+    if (!url) return null;
+    const roomId = (q.get("room") ?? h.get("room") ?? "").trim();
+    return { url, roomId: roomId || undefined };
+  } catch {
+    return null;
+  }
 }
 
 export function App() {
@@ -126,6 +161,14 @@ export function App() {
     loaded: 0,
   });
   const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string; initAfterContentLoad: boolean } | null>(null);
+  // Primary entry: a widget URL (+ optional room) handed in via the URL, loaded
+  // as soon as the session is ready. Also drivable from the in-app quick form.
+  const [pendingWidget, setPendingWidget] = useState<WidgetDeepLink | null>(() =>
+    readWidgetDeepLink(),
+  );
+  const [quickUrl, setQuickUrl] = useState("");
+  const [quickRoom, setQuickRoom] = useState("");
+  const [quickBusy, setQuickBusy] = useState(false);
 
   // TEST-ONLY restore path (ADR 0008 keeps production QR-only).
   useEffect(() => {
@@ -324,16 +367,28 @@ export function App() {
     window.location.reload();
   }, [client]);
 
-  // Once authenticated, resolve session info and load the room list.
+  // Load the room list. Deliberately OFF the critical path (see the mount effect
+  // below): the top goal is loading a widget into a room fast, so we don't scan
+  // an account's (possibly thousands of) rooms until the Rooms tab is actually
+  // opened. One filtered `/sync` gets every room's name + widgets at once; on a
+  // server that rejects the filter we fall back to the per-room scan.
+  const roomsLoadStarted = useRef(false);
   const refreshRooms = useCallback(async () => {
     if (!client || !sessionInfo) return;
+    roomsLoadStarted.current = true;
     setRoomsLoading(true);
     setRoomsProgress({ total: 0, loaded: 0 });
+    const onProgress = (p: { total: number; loaded: number; rooms: RoomSummary[] }) => {
+      setRooms(p.rooms);
+      setRoomsProgress({ total: p.total, loaded: p.loaded });
+    };
     try {
-      await listRooms(sessionInfo, (p) => {
-        setRooms(p.rooms);
-        setRoomsProgress({ total: p.total, loaded: p.loaded });
-      });
+      try {
+        setRooms(await listRoomsViaSync(sessionInfo, onProgress));
+      } catch {
+        // Filtered /sync unsupported/failed — fall back to the per-room scan.
+        await listRooms(sessionInfo, onProgress);
+      }
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
     } finally {
@@ -341,33 +396,29 @@ export function App() {
     }
   }, [client, sessionInfo]);
 
+  // Critical path: as soon as we have a client, resolve the session and start
+  // sync (needed for decryption + the widget driver). Room listing is NOT done
+  // here — it's deferred to when the user opens the Rooms tab (see below).
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
-    const ac = new AbortController();
     (async () => {
       const info = await getSessionInfo(client, HOMESERVER);
       if (cancelled) return;
       setSessionInfo(info);
-      setRoomsLoading(true);
-      setRoomsProgress({ total: 0, loaded: 0 });
       void startSync(client).catch(() => {});
-      await listRooms(
-        info,
-        (p) => {
-          if (cancelled) return;
-          setRooms(p.rooms);
-          setRoomsProgress({ total: p.total, loaded: p.loaded });
-        },
-        ac.signal,
-      ).catch(() => {});
-      if (!cancelled) setRoomsLoading(false);
     })().catch((e) => setError(String((e as Error)?.message ?? e)));
     return () => {
       cancelled = true;
-      ac.abort();
     };
   }, [client]);
+
+  // Lazily load rooms the first time the Rooms tab is opened (deferred unit).
+  useEffect(() => {
+    if (tab === "rooms" && sessionInfo && !roomsLoadStarted.current) {
+      void refreshRooms();
+    }
+  }, [tab, sessionInfo, refreshRooms]);
 
   // Open a discovered widget from a room through the driver.
   const openWidget = useCallback(
@@ -386,7 +437,11 @@ export function App() {
           baseUrl: HOMESERVER,
           clientTheme: "dark",
         });
-        const url = `${resolved}&parentUrl=${encodeURIComponent(window.location.href)}`;
+        // Join parentUrl as a query param — use `?` when the widget URL has no
+        // query yet (a bare pasted URL), else `&`. A wrong join pushes parentUrl
+        // into the path and breaks the widget postMessage handshake.
+        const sep = resolved.includes("?") ? "&" : "?";
+        const url = `${resolved}${sep}parentUrl=${encodeURIComponent(window.location.href)}`;
         setWidget({ ffi, room, widgetId: w.widgetId, url, initAfterContentLoad: w.waitForIframeLoad });
       } catch (e) {
         setError(String((e as Error)?.message ?? e));
@@ -394,6 +449,51 @@ export function App() {
     },
     [client, sessionInfo],
   );
+
+  // The core flow: place a widget (given by URL) into a room and render it. The
+  // target room comes from the link; when absent we create a fresh room so the
+  // widget can load without touching the (deferred) room list. Persists the
+  // widget as room state (so it's a real, shareable widget) then opens it.
+  const loadWidgetByUrl = useCallback(
+    async (rawUrl: string, roomId?: string) => {
+      if (!client || !sessionInfo) return;
+      setError("");
+      setQuickBusy(true);
+      try {
+        const target = roomId?.trim() || (await createRoom(sessionInfo, "Widget"));
+        const app: WidgetApp = {
+          id: "url",
+          name: "Widget",
+          tagline: "",
+          category: "Utility",
+          emoji: "🔧",
+          url: "",
+          type: "m.custom",
+          custom: true,
+        };
+        await addWidgetToRoom(sessionInfo, target, app, rawUrl);
+        const widgets = await fetchRoomWidgets(sessionInfo, target);
+        const w = widgets[widgets.length - 1];
+        if (w) await openWidget(target, w);
+        setTab("rooms");
+      } catch (e) {
+        setError(String((e as Error)?.message ?? e));
+      } finally {
+        setQuickBusy(false);
+      }
+    },
+    [client, sessionInfo, openWidget],
+  );
+
+  // Fire a pending deep-link widget once the session is ready (immediately on a
+  // restored session; right after login otherwise). Runs once.
+  useEffect(() => {
+    if (pendingWidget && client && sessionInfo) {
+      const dl = pendingWidget;
+      setPendingWidget(null);
+      void loadWidgetByUrl(dl.url, dl.roomId);
+    }
+  }, [pendingWidget, client, sessionInfo, loadWidgetByUrl]);
 
   const handleSubmitCode = useCallback(async () => {
     if (!submitCode) return;
@@ -592,6 +692,47 @@ export function App() {
       </header>
 
       <div className="mc-body">
+        {client && (
+          <div
+            className="mc-card"
+            data-testid="quick-widget"
+            style={{
+              display: "flex",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+              alignItems: "center",
+              marginBottom: "1rem",
+            }}
+          >
+            <span style={{ fontWeight: 600 }}>Load a widget</span>
+            <input
+              className="mc-input"
+              style={{ flex: "2 1 16rem" }}
+              placeholder="Widget URL (https://…)"
+              value={quickUrl}
+              onChange={(e) => setQuickUrl(e.target.value)}
+              data-testid="quick-widget-url"
+            />
+            <input
+              className="mc-input"
+              style={{ flex: "1 1 10rem" }}
+              placeholder="Room ID (optional — new room if empty)"
+              value={quickRoom}
+              onChange={(e) => setQuickRoom(e.target.value)}
+              data-testid="quick-widget-room"
+            />
+            <button
+              type="button"
+              className="mc-btn mc-btn-primary mc-btn-inline"
+              disabled={quickBusy || !/^https?:\/\//.test(quickUrl.trim())}
+              onClick={() => void loadWidgetByUrl(quickUrl.trim(), quickRoom)}
+              data-testid="quick-widget-load"
+            >
+              {quickBusy ? "Loading…" : "Load"}
+            </button>
+          </div>
+        )}
+
         {showRecovery && client && !recoveryOpen && (
           <div
             className="mc-card"
