@@ -99,6 +99,18 @@ export interface WidgetDeepLink {
  * a widget URL (and optionally a room) handed in so the app can drop it into a
  * room immediately once the session is ready — no room-list scan required.
  */
+/**
+ * The `parentUrl` handed to widgets: the client's origin + path only, never the
+ * full href. A widget deep-link's href carries a huge, percent-encoded `widget=`
+ * query (and a `#restore` hash in tests); passing that as parentUrl breaks strict
+ * widget-toolkit parsers (NeoBoard threw "Missing parameter widgetId" / showed
+ * the mobile-unsupported screen). Origin+path is all the widget needs for origin
+ * matching.
+ */
+function cleanParentUrl(): string {
+  return window.location.origin + window.location.pathname;
+}
+
 export function readWidgetDeepLink(): WidgetDeepLink | null {
   try {
     const q = new URLSearchParams(window.location.search);
@@ -198,7 +210,7 @@ export function App() {
         const room = await getRoomWhenReady(c, roomId);
         const widgetId = "m1-widget";
         const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: HOMESERVER });
-        const url = `${resolved}&parentUrl=${encodeURIComponent(window.location.href)}`;
+        const url = `${resolved}&parentUrl=${encodeURIComponent(cleanParentUrl())}`;
         // Honor the widget's declared waitForIframeLoad (toolkit widgets = false).
         const initAfterContentLoad = p.get("waitForIframeLoad") !== "false";
         setWidget({ ffi, room, widgetId, url, initAfterContentLoad });
@@ -444,7 +456,7 @@ export function App() {
         const sep = resolved.includes("?") ? "&" : "?";
         const url =
           `${resolved}${sep}widgetId=${encodeURIComponent(w.widgetId)}` +
-          `&parentUrl=${encodeURIComponent(window.location.href)}`;
+          `&parentUrl=${encodeURIComponent(cleanParentUrl())}`;
         setWidget({ ffi, room, widgetId: w.widgetId, url, initAfterContentLoad: w.waitForIframeLoad });
       } catch (e) {
         setError(String((e as Error)?.message ?? e));
