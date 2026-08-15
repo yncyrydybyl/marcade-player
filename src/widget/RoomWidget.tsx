@@ -126,7 +126,10 @@ export function RoomWidget(props: {
         title={props.widgetId}
         sandbox={SANDBOX}
         src={props.resolvedUrl}
-        style={{ width: "100%", height: 400, border: "1px solid #ccc" }}
+        // Tall enough for real widgets: the matrix-widget-toolkit refuses to run
+        // below ~600px ("Mobile clients are not supported"). Fill the viewport,
+        // never drop under 600px.
+        style={{ width: "100%", height: "78vh", minHeight: 600, border: "1px solid #ccc" }}
       />
       {dialog}
     </div>

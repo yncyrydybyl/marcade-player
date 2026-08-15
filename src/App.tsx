@@ -437,11 +437,14 @@ export function App() {
           baseUrl: HOMESERVER,
           clientTheme: "dark",
         });
-        // Join parentUrl as a query param — use `?` when the widget URL has no
-        // query yet (a bare pasted URL), else `&`. A wrong join pushes parentUrl
-        // into the path and breaks the widget postMessage handshake.
+        // Append widgetId + parentUrl to the query (parity with Element). The
+        // matrix-widget-toolkit reads BOTH only from window.location.search, so
+        // the widget URL must carry them as query params (a query-form template,
+        // not a `#/?…` hash one). Use `?` when the URL has no query yet, else `&`.
         const sep = resolved.includes("?") ? "&" : "?";
-        const url = `${resolved}${sep}parentUrl=${encodeURIComponent(window.location.href)}`;
+        const url =
+          `${resolved}${sep}widgetId=${encodeURIComponent(w.widgetId)}` +
+          `&parentUrl=${encodeURIComponent(window.location.href)}`;
         setWidget({ ffi, room, widgetId: w.widgetId, url, initAfterContentLoad: w.waitForIframeLoad });
       } catch (e) {
         setError(String((e as Error)?.message ?? e));

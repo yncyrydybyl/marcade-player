@@ -13,19 +13,24 @@ import type { WidgetApp } from "../apps/catalog";
 
 export interface SessionInfo {
   baseUrl: string;
-  accessToken: string;
   userId: string;
   deviceId: string;
+  /**
+   * Returns a CURRENT access token. MAS/OAuth tokens are short-lived and the SDK
+   * rotates them in its sync loop; a cached snapshot goes stale within minutes
+   * (401 M_UNKNOWN_TOKEN "Token is not active"). So every CS-API call reads the
+   * live token off `client.session()` instead of holding one.
+   */
+  getToken: () => Promise<string>;
 }
 
 /** Pull the bits we need for CS-API calls out of the authenticated FFI client. */
 export async function getSessionInfo(client: any, baseUrl: string): Promise<SessionInfo> {
-  const session = await client.session();
   return {
     baseUrl,
-    accessToken: session.accessToken,
     userId: client.userId(),
     deviceId: client.deviceId(),
+    getToken: async () => (await client.session()).accessToken as string,
   };
 }
 
@@ -37,14 +42,22 @@ export interface RoomSummary {
 }
 
 async function csFetch(s: SessionInfo, path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${s.baseUrl}/_matrix/client/v3${path}`, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${s.accessToken}`,
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
+  const once = async () => {
+    const token = await s.getToken();
+    return fetch(`${s.baseUrl}/_matrix/client/v3${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  };
+  const res = await once();
+  // A rotated MAS token surfaces as 401 M_UNKNOWN_TOKEN; the SDK's sync loop
+  // keeps a fresh one, so re-read and retry once before giving up.
+  if (res.status === 401) return once();
+  return res;
 }
 
 interface StateEvent {
@@ -242,12 +255,17 @@ export async function addWidgetToRoom(
     baseUrl: s.baseUrl,
     clientTheme: "dark",
   });
+  // matrix-widget-toolkit widgets (Nordeck: NeoBoard/poll/…) declare
+  // waitForIframeLoad:false and never send content_loaded — waiting for it
+  // deadlocks the capability handshake. Detect them (hosted store bundles or a
+  // toolkit-style param) and store the right flag.
+  const isToolkit = /\/apps\/[^/]+\/(latest|\d)/.test(url) || /[?&](widgetId|matrix_widget_id)=/.test(url);
   const content = {
     type: app.type,
     url,
     name: app.name,
     creatorUserId: s.userId,
-    waitForIframeLoad: true,
+    waitForIframeLoad: !isToolkit,
     data: { title: app.name },
   };
   const res = await csFetch(

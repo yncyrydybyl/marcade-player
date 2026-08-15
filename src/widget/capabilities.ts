@@ -38,16 +38,21 @@ export interface WidgetCaps {
   readonly requiresClient?: boolean;
   readonly updateDelayedEvent?: boolean;
   readonly sendDelayedEvent?: boolean;
+  /** MSC4039 media download (e.g. avatars, board images). Toolkit widgets like
+   * NeoBoard list this in their INITIAL capabilities, so dropping it here wedges
+   * them permanently on the "Missing capabilities" screen. */
+  readonly downloadFiles?: boolean;
 }
 
-/** The three boolean-flag capabilities, keyed for the approved-set. */
-const FLAGS = ["requiresClient", "sendDelayedEvent", "updateDelayedEvent"] as const;
+/** The boolean-flag capabilities, keyed for the approved-set. */
+const FLAGS = ["requiresClient", "sendDelayedEvent", "updateDelayedEvent", "downloadFiles"] as const;
 type Flag = (typeof FLAGS)[number];
 
 const FLAG_LABELS: Record<Flag, string> = {
   requiresClient: "Run only inside this client (not as a standalone tab)",
   sendDelayedEvent: "Schedule delayed events",
   updateDelayedEvent: "Update or cancel delayed events",
+  downloadFiles: "Download files from the room (avatars, images)",
 };
 
 /** A single requested capability, ready to show and to key an approval on. */
@@ -146,5 +151,7 @@ export function filterCapabilities(
       !!caps.updateDelayedEvent && approved.has(capabilityKey("flag", "updateDelayedEvent")),
     sendDelayedEvent:
       !!caps.sendDelayedEvent && approved.has(capabilityKey("flag", "sendDelayedEvent")),
+    downloadFiles:
+      !!caps.downloadFiles && approved.has(capabilityKey("flag", "downloadFiles")),
   };
 }

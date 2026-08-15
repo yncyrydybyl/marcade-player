@@ -184,7 +184,11 @@ const STORE_META: Record<string, { emoji: string; category: WidgetCategory }> = 
  * theme). Placeholders are resolved by `widget/template.ts` at install time.
  */
 const STORE_URL_TEMPLATE =
-  "#/?theme=$org.matrix.msc2873.client_theme" +
+  // Query-string form (NOT a `#/?…` hash): the matrix-widget-toolkit reads
+  // parentUrl/widgetId only from window.location.search, and the client appends
+  // those, so the widget params must live in the query too.
+  "?theme=$org.matrix.msc2873.client_theme" +
+  "&widgetId=$matrix_widget_id" +
   "&matrix_user_id=$matrix_user_id" +
   "&matrix_room_id=$matrix_room_id" +
   "&matrix_widget_id=$matrix_widget_id" +
