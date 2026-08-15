@@ -42,6 +42,17 @@ echo "         build on wasm32-unknown-unknown). Search is unused by the Player.
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0006-drop-experimental-search-wasm-incompatible.patch \
   && echo "    ok" || echo "    drop-experimental-search patch FAILED"
 
+echo "==> 5a7: model NeoBoard's msc3846 turn_servers + msc4039 upload_file widget caps"
+echo "         (unknown caps are dropped in compiled Rust, so they must be added here,"
+echo "         not in the generated TS — this is what unblocks NeoBoard-in-Marcade)"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0007-widget-caps-turn-servers-and-upload-file.patch \
+  && echo "    ok" || echo "    widget-caps-turn-upload patch FAILED"
+
+echo "==> 5a8: accept read_events limit as u64 + saturate to u32 (NeoBoard sends"
+echo "         Number.MAX_SAFE_INTEGER for 'no limit', which overflowed the u32 field)"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0008-widget-read-events-limit-u64-saturate.patch \
+  && echo "    ok" || echo "    read-events-limit patch FAILED"
+
 echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
 LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs
 grep -q 'recursion_limit' "$LIBRS" || sed -i '1i #![recursion_limit = "512"]' "$LIBRS"

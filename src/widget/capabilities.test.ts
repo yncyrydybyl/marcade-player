@@ -67,6 +67,21 @@ describe("filterCapabilities (strict enforcement chokepoint)", () => {
     expect(out.updateDelayedEvent).toBe(false);
   });
 
+  it("handles the NeoBoard turn/upload flags (MSC3846 + MSC4039 upload)", () => {
+    const nb: WidgetCaps = { turnServers: true, uploadFile: true };
+    const keys = listRequestedCapabilities(nb).map((r) => r.key);
+    expect(keys).toContain("flag:turnServers");
+    expect(keys).toContain("flag:uploadFile");
+    // denied when not approved
+    const denied = filterCapabilities(nb, new Set());
+    expect(denied.turnServers).toBe(false);
+    expect(denied.uploadFile).toBe(false);
+    // granted when approved
+    const granted = filterCapabilities(nb, allCapabilityKeys(nb));
+    expect(granted.turnServers).toBe(true);
+    expect(granted.uploadFile).toBe(true);
+  });
+
   it("empty approved set denies everything (default strict, no consent yet)", () => {
     const out = filterCapabilities(caps, new Set());
     expect(out.read).toHaveLength(0);

@@ -14,6 +14,14 @@ echo "==> sanity: patch 0005 present in working tree?"
 grep -q "encoded.contains('/')" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs \
   && echo "    ok (url-safe device id)" || { echo "    MISSING — abort"; exit 1; }
 
+echo "==> sanity: patch 0007 present in working tree?"
+grep -q "town.robin.msc3846.turn_servers" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/widget/capabilities.rs \
+  && echo "    ok (turn/upload widget caps)" || { echo "    MISSING — abort"; exit 1; }
+
+echo "==> sanity: patch 0008 present in working tree?"
+grep -q "u32::MAX as u64" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/widget/machine/mod.rs \
+  && echo "    ok (read_events limit u64 saturate)" || { echo "    MISSING — abort"; exit 1; }
+
 echo "==> compile (second web build, release)"
 set -e
 yarn ubrn:web:build:release

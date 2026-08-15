@@ -1,0 +1,31 @@
+diff --git a/crates/matrix-sdk/src/widget/machine/from_widget.rs b/crates/matrix-sdk/src/widget/machine/from_widget.rs
+index b87e8c1a0..361446918 100644
+--- a/crates/matrix-sdk/src/widget/machine/from_widget.rs
++++ b/crates/matrix-sdk/src/widget/machine/from_widget.rs
+@@ -210,7 +210,10 @@ pub(super) struct ReadEventsRequest {
+     #[serde(rename = "type")]
+     pub(super) event_type: String,
+     pub(super) state_key: Option<StateKeySelector>,
+-    pub(super) limit: Option<u32>,
++    // Widgets (e.g. NeoBoard) send `Number.MAX_SAFE_INTEGER` to mean "no limit",
++    // which overflows a u32. Accept a wide integer here and saturate to u32 when
++    // building the driver request (see `process_read_event_request`).
++    pub(super) limit: Option<u64>,
+ }
+ 
+ #[derive(Debug, Serialize)]
+diff --git a/crates/matrix-sdk/src/widget/machine/mod.rs b/crates/matrix-sdk/src/widget/machine/mod.rs
+index c3543299e..8d66363d0 100644
+--- a/crates/matrix-sdk/src/widget/machine/mod.rs
++++ b/crates/matrix-sdk/src/widget/machine/mod.rs
+@@ -465,7 +465,9 @@ impl WidgetMachine {
+         }
+ 
+         const DEFAULT_EVENT_LIMIT: u32 = 50;
+-        let limit = request.limit.unwrap_or(DEFAULT_EVENT_LIMIT);
++        // Saturate to u32 — widgets send `Number.MAX_SAFE_INTEGER` for "no limit".
++        let limit =
++            request.limit.map(|l| l.min(u32::MAX as u64) as u32).unwrap_or(DEFAULT_EVENT_LIMIT);
+         let request = driver_req::ReadEventsRequest {
+             event_type: request.event_type,
+             state_key: request.state_key,
