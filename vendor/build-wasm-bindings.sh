@@ -48,10 +48,11 @@ echo "         not in the generated TS — this is what unblocks NeoBoard-in-Mar
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0007-widget-caps-turn-servers-and-upload-file.patch \
   && echo "    ok" || echo "    widget-caps-turn-upload patch FAILED"
 
-echo "==> 5a8: accept read_events limit as u64 + saturate to u32 (NeoBoard sends"
-echo "         Number.MAX_SAFE_INTEGER for 'no limit', which overflowed the u32 field)"
-git -C rust_modules/matrix-rust-sdk apply ../../patches/0008-widget-read-events-limit-u64-saturate.patch \
-  && echo "    ok" || echo "    read-events-limit patch FAILED"
+echo "==> 5a8: read_events limit u64+saturate (NeoBoard sends Number.MAX_SAFE_INTEGER)"
+echo "         + MSC3846 watch/unwatch/update_turn_servers so E2EE NeoBoard (realtime"
+echo "         collab) doesn't crash on the unknown widget action"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0008-widget-readevents-limit-and-msc3846-turn.patch \
+  && echo "    ok" || echo "    readevents-limit+turn patch FAILED"
 
 echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
 LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs

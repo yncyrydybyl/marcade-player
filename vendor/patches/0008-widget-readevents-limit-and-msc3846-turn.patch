@@ -1,0 +1,272 @@
+diff --git a/crates/matrix-sdk/src/widget/machine/driver_req.rs b/crates/matrix-sdk/src/widget/machine/driver_req.rs
+index 28bb1c1b3..43a33737b 100644
+--- a/crates/matrix-sdk/src/widget/machine/driver_req.rs
++++ b/crates/matrix-sdk/src/widget/machine/driver_req.rs
+@@ -18,7 +18,10 @@ use std::{collections::BTreeMap, marker::PhantomData};
+ 
+ use ruma::{
+     OwnedMxcUri, OwnedUserId,
+-    api::client::{account::request_openid_token, delayed_events::update_delayed_event},
++    api::client::{
++        account::request_openid_token, delayed_events::update_delayed_event,
++        voip::get_turn_server_info,
++    },
+     events::{AnyStateEvent, AnyTimelineEvent, AnyToDeviceEventContent},
+     serde::Raw,
+     to_device::DeviceIdOrAllDevices,
+@@ -62,6 +65,9 @@ pub(crate) enum MatrixDriverRequestData {
+ 
+     /// Request a download of a file.
+     DownloadFile(DownloadFileRequest),
++
++    /// Fetch TURN server credentials from the homeserver (MSC3846).
++    GetTurnServers,
+ }
+ 
+ /// A handle to a pending `toWidget` request.
+@@ -170,6 +176,32 @@ impl FromMatrixDriverResponse for request_openid_token::v3::Response {
+     }
+ }
+ 
++/// Fetch TURN server credentials from the homeserver (MSC3846 `watch_turn_servers`).
++#[derive(Debug)]
++pub(crate) struct RequestTurnServers;
++
++impl From<RequestTurnServers> for MatrixDriverRequestData {
++    fn from(_: RequestTurnServers) -> Self {
++        MatrixDriverRequestData::GetTurnServers
++    }
++}
++
++impl MatrixDriverRequest for RequestTurnServers {
++    type Response = get_turn_server_info::v3::Response;
++}
++
++impl FromMatrixDriverResponse for get_turn_server_info::v3::Response {
++    fn from_response(ev: MatrixDriverResponse) -> Option<Self> {
++        match ev {
++            MatrixDriverResponse::TurnServersReceived(response) => Some(response),
++            _ => {
++                error!("bug in MatrixDriver, received wrong event response");
++                None
++            }
++        }
++    }
++}
++
+ /// Ask the client to read Matrix events that correspond to the given
+ /// description and return a list of events as a response.
+ #[derive(Clone, Debug)]
+diff --git a/crates/matrix-sdk/src/widget/machine/from_widget.rs b/crates/matrix-sdk/src/widget/machine/from_widget.rs
+index b87e8c1a0..e5912b047 100644
+--- a/crates/matrix-sdk/src/widget/machine/from_widget.rs
++++ b/crates/matrix-sdk/src/widget/machine/from_widget.rs
+@@ -56,6 +56,11 @@ pub(super) enum FromWidgetRequest {
+     DelayedEventUpdate(UpdateDelayedEventRequest),
+     #[serde(rename = "org.matrix.msc4039.download_file")]
+     DownloadFile(DownloadFileRequest),
++    /// Subscribe to TURN server credentials (MSC3846). The client acks, then
++    /// pushes `update_turn_servers` toWidget messages with the credentials.
++    WatchTurnServers {},
++    /// Stop receiving TURN server credential updates (MSC3846).
++    UnwatchTurnServers {},
+ }
+ 
+ /// The full response a client sends to a [`FromWidgetRequest`] in case of an
+@@ -210,7 +215,10 @@ pub(super) struct ReadEventsRequest {
+     #[serde(rename = "type")]
+     pub(super) event_type: String,
+     pub(super) state_key: Option<StateKeySelector>,
+-    pub(super) limit: Option<u32>,
++    // Widgets (e.g. NeoBoard) send `Number.MAX_SAFE_INTEGER` to mean "no limit",
++    // which overflows a u32. Accept a wide integer here and saturate to u32 when
++    // building the driver request (see `process_read_event_request`).
++    pub(super) limit: Option<u64>,
+ }
+ 
+ #[derive(Debug, Serialize)]
+diff --git a/crates/matrix-sdk/src/widget/machine/incoming.rs b/crates/matrix-sdk/src/widget/machine/incoming.rs
+index ba59cada5..246cd112e 100644
+--- a/crates/matrix-sdk/src/widget/machine/incoming.rs
++++ b/crates/matrix-sdk/src/widget/machine/incoming.rs
+@@ -13,7 +13,7 @@
+ // limitations under the License.
+ 
+ use ruma::{
+-    api::client::{account::request_openid_token, delayed_events},
++    api::client::{account::request_openid_token, delayed_events, voip::get_turn_server_info},
+     events::{AnyStateEvent, AnyTimelineEvent, AnyToDeviceEvent},
+     serde::Raw,
+ };
+@@ -89,6 +89,9 @@ pub(crate) enum MatrixDriverResponse {
+     DelayedEventUpdated(delayed_events::update_delayed_event::unstable::Response),
+     /// The client successfully downloaded a file from a widget action.
+     FileDownloaded(DownloadFileResponse),
++    /// Client fetched TURN server credentials.
++    /// A response to a [`MatrixDriverRequestData::GetTurnServers`] command.
++    TurnServersReceived(get_turn_server_info::v3::Response),
+ }
+ 
+ pub(super) struct IncomingWidgetMessage {
+diff --git a/crates/matrix-sdk/src/widget/machine/mod.rs b/crates/matrix-sdk/src/widget/machine/mod.rs
+index c3543299e..6795bbcd6 100644
+--- a/crates/matrix-sdk/src/widget/machine/mod.rs
++++ b/crates/matrix-sdk/src/widget/machine/mod.rs
+@@ -33,6 +33,7 @@ use uuid::Uuid;
+ use self::{
+     driver_req::{
+         AcquireCapabilities, MatrixDriverRequest, MatrixDriverRequestHandle, RequestOpenId,
++        RequestTurnServers,
+     },
+     from_widget::{
+         FromWidgetErrorResponse, FromWidgetRequest, ReadEventsResponse,
+@@ -44,13 +45,14 @@ use self::{
+     to_widget::{
+         NotifyCapabilitiesChanged, NotifyNewMatrixEvent, NotifyOpenIdChanged, NotifyStateUpdate,
+         RequestCapabilities, ToWidgetRequest, ToWidgetRequestHandle, ToWidgetResponse,
++        UpdateTurnServers,
+     },
+ };
+ #[cfg(doc)]
+ use super::WidgetDriver;
+ use super::{
+     Capabilities, StateEventFilter, StateKeySelector,
+-    capabilities::{SEND_DELAYED_EVENT, UPDATE_DELAYED_EVENT},
++    capabilities::{SEND_DELAYED_EVENT, TURN_SERVERS, UPDATE_DELAYED_EVENT},
+     filter::FilterInput,
+ };
+ use crate::{
+@@ -388,6 +390,54 @@ impl WidgetMachine {
+                 .process_download_file_request(req, raw_request)
+                 .map(|a| vec![a])
+                 .unwrap_or_default(),
++
++            FromWidgetRequest::WatchTurnServers {} => {
++                let CapabilitiesState::Negotiated(capabilities) = &self.capabilities else {
++                    return vec![Self::send_from_widget_error_string_response(
++                        raw_request,
++                        "Received watch_turn_servers request before capabilities were negotiated",
++                    )];
++                };
++                if !capabilities.turn_servers {
++                    return vec![Self::send_from_widget_error_string_response(
++                        raw_request,
++                        format!("Not allowed: missing the {TURN_SERVERS} capability."),
++                    )];
++                }
++
++                // Ack the watch immediately, then fetch TURN credentials and push
++                // them to the widget via `update_turn_servers`.
++                let mut actions =
++                    vec![Self::send_from_widget_response(raw_request, Ok(JsonObject::new()))];
++
++                let Some((request, request_action)) =
++                    self.send_matrix_driver_request(RequestTurnServers)
++                else {
++                    return actions;
++                };
++
++                request.add_response_handler(|result, machine| match result {
++                    Ok(turn) => machine
++                        .send_to_widget_request(UpdateTurnServers {
++                            uris: turn.uris,
++                            username: turn.username,
++                            password: turn.password,
++                        })
++                        .map(|(_request, action)| vec![action])
++                        .unwrap_or_default(),
++                    Err(e) => {
++                        warn!("Failed to fetch TURN servers for the widget: {e}");
++                        Vec::new()
++                    }
++                });
++
++                actions.push(request_action);
++                actions
++            }
++
++            FromWidgetRequest::UnwatchTurnServers {} => {
++                vec![Self::send_from_widget_response(raw_request, Ok(JsonObject::new()))]
++            }
+         }
+     }
+ 
+@@ -465,7 +515,9 @@ impl WidgetMachine {
+         }
+ 
+         const DEFAULT_EVENT_LIMIT: u32 = 50;
+-        let limit = request.limit.unwrap_or(DEFAULT_EVENT_LIMIT);
++        // Saturate to u32 — widgets send `Number.MAX_SAFE_INTEGER` for "no limit".
++        let limit =
++            request.limit.map(|l| l.min(u32::MAX as u64) as u32).unwrap_or(DEFAULT_EVENT_LIMIT);
+         let request = driver_req::ReadEventsRequest {
+             event_type: request.event_type,
+             state_key: request.state_key,
+diff --git a/crates/matrix-sdk/src/widget/machine/to_widget.rs b/crates/matrix-sdk/src/widget/machine/to_widget.rs
+index 8a4247e4e..2d66531f0 100644
+--- a/crates/matrix-sdk/src/widget/machine/to_widget.rs
++++ b/crates/matrix-sdk/src/widget/machine/to_widget.rs
+@@ -137,6 +137,20 @@ impl ToWidgetRequest for NotifyStateUpdate {
+     type ResponseData = Empty;
+ }
+ 
++/// Push TURN server credentials to the widget (MSC3846). Sent after the widget
++/// requests `watch_turn_servers`.
++#[derive(Serialize)]
++pub(super) struct UpdateTurnServers {
++    pub(super) uris: Vec<String>,
++    pub(super) username: String,
++    pub(super) password: String,
++}
++
++impl ToWidgetRequest for UpdateTurnServers {
++    const ACTION: &'static str = "update_turn_servers";
++    type ResponseData = Empty;
++}
++
+ #[derive(Deserialize)]
+ pub(crate) struct Empty {}
+ 
+diff --git a/crates/matrix-sdk/src/widget/matrix.rs b/crates/matrix-sdk/src/widget/matrix.rs
+index 9c08bd404..7612cb5d6 100644
+--- a/crates/matrix-sdk/src/widget/matrix.rs
++++ b/crates/matrix-sdk/src/widget/matrix.rs
+@@ -31,6 +31,7 @@ use ruma::{
+         delayed_events::{self, update_delayed_event::unstable::UpdateAction},
+         filter::RoomEventFilter,
+         to_device::send_event_to_device::v3::Request as RumaToDeviceRequest,
++        voip::get_turn_server_info,
+     },
+     assign,
+     events::{
+@@ -78,6 +79,15 @@ impl MatrixDriver {
+             .map_err(|error| Error::Http(Box::new(error)))
+     }
+ 
++    /// Fetches TURN server credentials from the homeserver (MSC3846).
++    pub(crate) async fn get_turn_servers(&self) -> Result<get_turn_server_info::v3::Response> {
++        self.room
++            .client
++            .send(get_turn_server_info::v3::Request::new())
++            .await
++            .map_err(|error| Error::Http(Box::new(error)))
++    }
++
+     /// Reads the latest `limit` events of a given `event_type` from the room's
+     /// timeline.
+     pub(crate) async fn read_events(
+diff --git a/crates/matrix-sdk/src/widget/mod.rs b/crates/matrix-sdk/src/widget/mod.rs
+index 8331d916b..95ced939b 100644
+--- a/crates/matrix-sdk/src/widget/mod.rs
++++ b/crates/matrix-sdk/src/widget/mod.rs
+@@ -260,6 +260,10 @@ impl WidgetDriver {
+                                 file_data_base64,
+                             })
+                         }),
++                    MatrixDriverRequestData::GetTurnServers => matrix_driver
++                        .get_turn_servers()
++                        .await
++                        .map(MatrixDriverResponse::TurnServersReceived),
+                 };
+ 
+                 // Forward the Matrix driver response to the incoming message stream.
