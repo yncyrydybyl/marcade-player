@@ -1,5 +1,7 @@
 # QR *and* SSO login, with a mandatory recovery/verification UI
 
+> **Status: Accepted** — supersedes the login scope of [ADR 0008](0008-qr-login-only-no-recovery-ui-in-m1.md).
+
 Supersedes the login-scope half of [ADR 0008](0008-qr-login-only-no-recovery-ui-in-m1.md)
 and lifts its "no recovery/verification UI" constraint. QR-code login (MSC4108)
 stays as the preferred, zero-friction path; this ADR adds a **non-QR login**

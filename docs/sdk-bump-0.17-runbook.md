@@ -74,6 +74,11 @@ necessary and confirmed:
   2. New fork patch **0006** removes the unconditional `matrix-sdk/experimental-search`
      from the ffi dep array (pulls `tantivy→fs4→rustix→errno`, which fails to build
      on `wasm32-unknown-unknown`).
+- **Later NeoBoard patches (2026-08-16, out of this bump's scope):** `0007` (widget
+  caps `turn_servers` + `upload_file`) and `0008` (widget `read_events` limit u32→u64
+  + MSC3846 turn-server watch/update + **E2EE `read_events` decrypt**) were added after
+  this runbook. Current applied set is `0003`–`0008`; see `vendor/build-wasm-bindings.sh`
+  and `HANDOVER-e2e-neoboard.md`.
 - **wasm-bindgen CLI** had to be bumped **0.2.105 → 0.2.114** to match 0.17's pinned
   `wasm-bindgen` crate (the post-processing step enforces exact schema match). This
   is a machine-level toolchain requirement, not a repo change.
