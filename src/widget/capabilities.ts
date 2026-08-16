@@ -42,10 +42,24 @@ export interface WidgetCaps {
    * NeoBoard list this in their INITIAL capabilities, so dropping it here wedges
    * them permanently on the "Missing capabilities" screen. */
   readonly downloadFiles?: boolean;
+  /** MSC4039 media upload (e.g. pasting an image into the board). NeoBoard lists
+   * this in its INITIAL capabilities and hard-gates its board render on it. */
+  readonly uploadFile?: boolean;
+  /** MSC3846 TURN-server credentials. NeoBoard lists this in its INITIAL
+   * capabilities and hard-gates its board render on it (even though serving the
+   * credentials is a separate action drawing/persistence never exercises). */
+  readonly turnServers?: boolean;
 }
 
 /** The boolean-flag capabilities, keyed for the approved-set. */
-const FLAGS = ["requiresClient", "sendDelayedEvent", "updateDelayedEvent", "downloadFiles"] as const;
+const FLAGS = [
+  "requiresClient",
+  "sendDelayedEvent",
+  "updateDelayedEvent",
+  "downloadFiles",
+  "uploadFile",
+  "turnServers",
+] as const;
 type Flag = (typeof FLAGS)[number];
 
 const FLAG_LABELS: Record<Flag, string> = {
@@ -53,6 +67,8 @@ const FLAG_LABELS: Record<Flag, string> = {
   sendDelayedEvent: "Schedule delayed events",
   updateDelayedEvent: "Update or cancel delayed events",
   downloadFiles: "Download files from the room (avatars, images)",
+  uploadFile: "Upload files to the room (e.g. board images)",
+  turnServers: "Request TURN server credentials (voice/video relay)",
 };
 
 /** A single requested capability, ready to show and to key an approval on. */
@@ -153,5 +169,7 @@ export function filterCapabilities(
       !!caps.sendDelayedEvent && approved.has(capabilityKey("flag", "sendDelayedEvent")),
     downloadFiles:
       !!caps.downloadFiles && approved.has(capabilityKey("flag", "downloadFiles")),
+    uploadFile: !!caps.uploadFile && approved.has(capabilityKey("flag", "uploadFile")),
+    turnServers: !!caps.turnServers && approved.has(capabilityKey("flag", "turnServers")),
   };
 }

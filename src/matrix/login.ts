@@ -56,10 +56,17 @@ export async function buildClient(homeserverUrl: string): Promise<any> {
   const sdk = (await import("@bindings")) as unknown as {
     ClientBuilder: new () => any;
     IndexedDbStoreBuilder: new (name: string) => any;
+    SlidingSyncVersionBuilder: { DiscoverNative: unknown };
   };
   const store = new sdk.IndexedDbStoreBuilder(STORE_NAME);
   const builder = new sdk.ClientBuilder()
     .homeserverUrl(homeserverUrl)
+    // Discover + use native sliding sync (MSC4186). Without this the SyncService
+    // (which the widget-open path needs) fails to start on SSO/OIDC logins with a
+    // generic ClientError — the QR/#restore paths worked only because they set
+    // SlidingSyncVersion.Native on restoreSession. DiscoverNative negotiates it
+    // from the homeserver, so it's correct for any HS that advertises SSS.
+    .slidingSyncVersionBuilder(sdk.SlidingSyncVersionBuilder.DiscoverNative)
     .indexeddbStore(store);
   return await builder.build();
 }

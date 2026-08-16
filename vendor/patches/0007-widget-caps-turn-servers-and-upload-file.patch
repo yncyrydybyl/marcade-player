@@ -1,0 +1,143 @@
+diff --git a/bindings/matrix-sdk-ffi/src/widget.rs b/bindings/matrix-sdk-ffi/src/widget.rs
+index 04a80acce..ce0fad2ff 100644
+--- a/bindings/matrix-sdk-ffi/src/widget.rs
++++ b/bindings/matrix-sdk-ffi/src/widget.rs
+@@ -267,6 +267,8 @@ pub fn get_element_call_required_permissions(
+         update_delayed_event: true,
+         send_delayed_event: true,
+         download_files: true,
++        upload_file: false,
++        turn_servers: true,
+     }
+ }
+ 
+@@ -334,6 +336,10 @@ pub struct WidgetCapabilities {
+     pub send_delayed_event: bool,
+     /// This allows the widget to download files (avatars)
+     pub download_files: bool,
++    /// This allows the widget to upload files (MSC4039).
++    pub upload_file: bool,
++    /// This allows the widget to request TURN server credentials (MSC3846).
++    pub turn_servers: bool,
+ }
+ 
+ impl From<WidgetCapabilities> for matrix_sdk::widget::Capabilities {
+@@ -345,6 +351,8 @@ impl From<WidgetCapabilities> for matrix_sdk::widget::Capabilities {
+             update_delayed_event: value.update_delayed_event,
+             send_delayed_event: value.send_delayed_event,
+             download_file: value.download_files,
++            upload_file: value.upload_file,
++            turn_servers: value.turn_servers,
+         }
+     }
+ }
+@@ -358,6 +366,8 @@ impl From<matrix_sdk::widget::Capabilities> for WidgetCapabilities {
+             update_delayed_event: value.update_delayed_event,
+             send_delayed_event: value.send_delayed_event,
+             download_files: value.download_file,
++            upload_file: value.upload_file,
++            turn_servers: value.turn_servers,
+         }
+     }
+ }
+diff --git a/crates/matrix-sdk/src/widget/capabilities.rs b/crates/matrix-sdk/src/widget/capabilities.rs
+index 26f30b705..7f3f0f7bd 100644
+--- a/crates/matrix-sdk/src/widget/capabilities.rs
++++ b/crates/matrix-sdk/src/widget/capabilities.rs
+@@ -60,6 +60,14 @@ pub struct Capabilities {
+ 
+     /// This allows the widget to download files as per MSC4039.
+     pub download_file: bool,
++
++    /// This allows the widget to upload files as per MSC4039.
++    pub upload_file: bool,
++
++    /// This allows the widget to request TURN server credentials as per
++    /// MSC3846. The client only needs to grant (echo) the capability; serving
++    /// actual TURN credentials is a separate widget action.
++    pub turn_servers: bool,
+ }
+ 
+ impl Capabilities {
+@@ -118,6 +126,8 @@ pub(super) const SEND_DELAYED_EVENT: &str = "org.matrix.msc4157.send.delayed_eve
+ pub(super) const UPDATE_DELAYED_EVENT: &str = "org.matrix.msc4157.update_delayed_event";
+ 
+ pub(super) const DOWNLOAD_FILE: &str = "org.matrix.msc4039.download_file";
++pub(super) const UPLOAD_FILE: &str = "org.matrix.msc4039.upload_file";
++pub(super) const TURN_SERVERS: &str = "town.robin.msc3846.turn_servers";
+ 
+ impl Serialize for Capabilities {
+     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+@@ -182,6 +192,12 @@ impl Serialize for Capabilities {
+         if self.download_file {
+             seq.serialize_element(DOWNLOAD_FILE)?;
+         }
++        if self.upload_file {
++            seq.serialize_element(UPLOAD_FILE)?;
++        }
++        if self.turn_servers {
++            seq.serialize_element(TURN_SERVERS)?;
++        }
+         for filter in &self.read {
+             let name = match filter {
+                 Filter::MessageLike(_) => READ_EVENT,
+@@ -213,6 +229,8 @@ impl<'de> Deserialize<'de> for Capabilities {
+             UpdateDelayedEvent,
+             SendDelayedEvent,
+             DownloadFile,
++            UploadFile,
++            TurnServers,
+             Read(Filter),
+             Send(Filter),
+             Unknown,
+@@ -236,6 +254,12 @@ impl<'de> Deserialize<'de> for Capabilities {
+                 if s == DOWNLOAD_FILE {
+                     return Ok(Self::DownloadFile);
+                 }
++                if s == UPLOAD_FILE {
++                    return Ok(Self::UploadFile);
++                }
++                if s == TURN_SERVERS {
++                    return Ok(Self::TurnServers);
++                }
+ 
+                 match s.split_once(':') {
+                     Some((READ_EVENT, filter_s)) => Ok(Permission::Read(Filter::MessageLike(
+@@ -297,6 +321,8 @@ impl<'de> Deserialize<'de> for Capabilities {
+                 Permission::UpdateDelayedEvent => capabilities.update_delayed_event = true,
+                 Permission::SendDelayedEvent => capabilities.send_delayed_event = true,
+                 Permission::DownloadFile => capabilities.download_file = true,
++                Permission::UploadFile => capabilities.upload_file = true,
++                Permission::TurnServers => capabilities.turn_servers = true,
+             }
+         }
+ 
+@@ -335,7 +361,9 @@ mod tests {
+             "org.matrix.msc3819.send.to_device:io.element.call.encryption_keys",
+             "org.matrix.msc4157.send.delayed_event",
+             "org.matrix.msc4157.update_delayed_event",
+-            "org.matrix.msc4039.download_file"
++            "org.matrix.msc4039.download_file",
++            "org.matrix.msc4039.upload_file",
++            "town.robin.msc3846.turn_servers"
+         ]"#;
+ 
+         let parsed = serde_json::from_str::<Capabilities>(capabilities_str).unwrap();
+@@ -366,6 +394,8 @@ mod tests {
+             update_delayed_event: true,
+             send_delayed_event: true,
+             download_file: true,
++            upload_file: true,
++            turn_servers: true,
+         };
+ 
+         assert_eq!(parsed, expected);
+@@ -397,6 +427,8 @@ mod tests {
+             update_delayed_event: false,
+             send_delayed_event: false,
+             download_file: false,
++            upload_file: true,
++            turn_servers: true,
+         };
+ 
+         let capabilities_str = serde_json::to_string(&capabilities).unwrap();
