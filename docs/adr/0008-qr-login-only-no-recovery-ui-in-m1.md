@@ -1,5 +1,10 @@
 # QR-code login only; no recovery/verification UI in M1
 
+> **Status: Superseded (login scope) by [ADR 0011](0011-qr-plus-sso-with-recovery-ui.md)** (2026-08).
+> Login is now QR **or** SSO, and a recovery/verification UI (`src/ui/RecoveryDialog.tsx`
+> + `src/matrix/recovery.ts`) exists and is wired into `App.tsx`. The constraints below
+> describe the original M1 decision, not current behavior.
+
 The Player's only login method at the start is QR-code login (MSC4108), supported
 natively by `matrix-sdk-ffi` (`GeneratedQrLoginProgress` / `GrantQrLoginProgress`).
 The Player displays a QR code that an existing, signed-in device (e.g. Element X on

@@ -3,6 +3,12 @@
 _Snapshot: 2026-07-27. Marcade = standalone Matrix widget player + a library of
 collaborative Matrix apps you can drop into rooms._
 
+> **⚠️ Superseded (2026-08-16).** This is a pre-NeoBoard snapshot; the branch, issue,
+> and patch status below is historical. For current state see
+> [HANDOVER-e2e-neoboard.md](../HANDOVER-e2e-neoboard.md): the NeoBoard widget work
+> (PR #7 + #8) is merged to `main` and live on marcade.app, including E2EE. Issue #5
+> (rust-sdk driver ↔ widget-toolkit capabilities handshake) is resolved.
+
 ## Current state
 
 ### Branches (GitHub: `yncyrydybyl/marcade`, private)
@@ -28,7 +34,7 @@ issue template + labels + one seed wish. Referenced by the Wishes tab.
   wired via `values.yaml` + `setup.sh`).
 - Marcade dev server: `yarn dev` → http://localhost:5173.
 - WASM bindings: `vendor/rebuild-incremental.sh` (fast) or `vendor/build-wasm-bindings.sh`
-  (clean). Patches 0001–0005 in `vendor/patches/`.
+  (clean). Patches 0003–0008 in `vendor/patches/` (0001/0002 dropped in the 0.17 bump).
 - `/marcade-dev` skill (`.claude/skills/marcade-dev/`) — guide for building good
   Matrix widgets. Note: `.claude/` is gitignored, so it's local-only.
 

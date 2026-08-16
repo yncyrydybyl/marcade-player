@@ -2,8 +2,13 @@
 
 The Player authenticates users exclusively through next-generation Matrix auth —
 OIDC-native login delegated to a Matrix Authentication Service (MAS, MSC3861) — via
-`matrix-js-sdk`'s OIDC support. Legacy `m.login.password` / SSO login flows are not
-supported.
+`matrix-rust-sdk`'s OIDC support (ADR 0004; there is no `matrix-js-sdk` dependency).
+Legacy `m.login.password` and legacy `m.login.sso` flows are not supported.
+
+> **Update:** [ADR 0011](0011-qr-plus-sso-with-recovery-ui.md) adds an OIDC-native
+> **SSO** login path (the MAS popup flow in `src/matrix/oidc.ts`) alongside QR login.
+> "SSO login flows are not supported" above means *legacy* `m.login.sso`, not the
+> OIDC-native SSO that 0011 ships.
 
 ## Consequences
 
