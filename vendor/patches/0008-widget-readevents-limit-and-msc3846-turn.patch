@@ -228,7 +228,7 @@ index 8a4247e4e..2d66531f0 100644
  pub(crate) struct Empty {}
  
 diff --git a/crates/matrix-sdk/src/widget/matrix.rs b/crates/matrix-sdk/src/widget/matrix.rs
-index 9c08bd404..7612cb5d6 100644
+index 9c08bd404..88dc33977 100644
 --- a/crates/matrix-sdk/src/widget/matrix.rs
 +++ b/crates/matrix-sdk/src/widget/matrix.rs
 @@ -31,6 +31,7 @@ use ruma::{
@@ -255,6 +255,63 @@ index 9c08bd404..7612cb5d6 100644
      /// Reads the latest `limit` events of a given `event_type` from the room's
      /// timeline.
      pub(crate) async fn read_events(
+@@ -86,19 +96,55 @@ impl MatrixDriver {
+         state_key: Option<StateKeySelector>,
+         limit: u32,
+     ) -> Result<Vec<Raw<AnyTimelineEvent>>> {
++        // In an encrypted room the events a widget wants to read back (e.g.
++        // NeoBoard's `net.nordeck.whiteboard.document.*` snapshots) are stored on
++        // the server wrapped as `m.room.encrypted`. A server-side filter on the
++        // *inner* event type would therefore exclude every one of them. When the
++        // room is encrypted we instead ask the server for the `m.room.encrypted`
++        // wrapper too, let `Room::messages` decrypt each event (it already does),
++        // and then filter by the *decrypted* type client-side below.
++        let encrypted = self
++            .room
++            .latest_encryption_state()
++            .await
++            .map(|state| state.is_encrypted())
++            // If we can't determine the state, assume encrypted: broadening the
++            // read is safe (we still filter by decrypted type), missing events is
++            // not.
++            .unwrap_or(true);
++
++        let filter_types = if encrypted {
++            vec![event_type.to_string(), "m.room.encrypted".to_owned()]
++        } else {
++            vec![event_type.to_string()]
++        };
++
+         let options = assign!(MessagesOptions::backward(), {
+             limit: limit.into(),
+             filter: assign!(RoomEventFilter::default(), {
+-                types: Some(vec![event_type.to_string()])
++                types: Some(filter_types)
+             }),
+         });
+ 
+         let messages = self.room.messages(options).await?;
+ 
++        // Only applied in encrypted rooms: keep events whose (decrypted) type
++        // matches what was requested, dropping decrypted events of other types
++        // and any still-encrypted UTDs. In unencrypted rooms this stays `None`,
++        // so the read path is byte-for-byte unchanged from before.
++        let decrypted_type_filter = encrypted.then(|| event_type.to_string());
++
+         Ok(messages
+             .chunk
+             .into_iter()
+             .map(|ev| ev.into_raw().cast_unchecked())
++            .filter(|ev| match &decrypted_type_filter {
++                Some(want) => matches!(
++                    ev.get_field::<String>("type"),
++                    Ok(Some(ref ty)) if ty == want
++                ),
++                None => true,
++            })
+             .filter(|ev| match &state_key {
+                 Some(state_key) => {
+                     ev.get_field::<String>("state_key").is_ok_and(|key| match state_key {
 diff --git a/crates/matrix-sdk/src/widget/mod.rs b/crates/matrix-sdk/src/widget/mod.rs
 index 8331d916b..95ced939b 100644
 --- a/crates/matrix-sdk/src/widget/mod.rs
