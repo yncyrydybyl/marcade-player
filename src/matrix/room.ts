@@ -11,35 +11,59 @@
  */
 
 /**
- * Start the sliding-sync service and cache it on the client so callers that need
- * the running `RoomListService` (for per-room subscriptions) can reach it. Repeat
- * calls reuse the same running service instead of building a second one.
+ * The running SyncService, kept both on the client and at module scope. Some FFI
+ * objects don't reliably retain ad-hoc properties across JS wrappers, so the
+ * module-level handle is the dependable one (Marcade runs a single client).
+ */
+let runningSync: any = null;
+let syncPromise: Promise<any> | null = null;
+
+/**
+ * Start the sliding-sync service (once) and remember it so callers that need the
+ * running `RoomListService` (for per-room subscriptions) can reach it.
+ *
+ * Concurrent callers (the critical-path effect fires one, opening a widget fires
+ * another) MUST share the same in-flight start — otherwise the second builds a
+ * second SyncService, its `start()` throws, and the running service is never
+ * recorded, so per-room subscriptions silently no-op ("no running SyncService").
+ * We dedupe on the promise, not just the resolved value.
  */
 export async function startSync(client: any): Promise<any> {
-  if (client.__mcSync) return client.__mcSync;
-  const sync = await client.syncService().finish();
-  await sync.start();
-  client.__mcSync = sync;
-  return sync;
-}
-
-/** The running SyncService for this client, if `startSync` has been called. */
-function syncOf(client: any): any {
-  return client.__mcSync ?? null;
+  if (runningSync) return runningSync;
+  if (syncPromise) return syncPromise;
+  syncPromise = (async () => {
+    const sync = await client.syncService().finish();
+    await sync.start();
+    runningSync = sync;
+    return sync;
+  })();
+  try {
+    return await syncPromise;
+  } catch (e) {
+    console.debug("[room] startSync failed:", String((e as Error)?.message ?? e));
+    syncPromise = null; // allow a later retry to rebuild
+    throw e;
+  }
 }
 
 /**
  * Subscribe the sliding sync to a single room so the server sends it right away,
- * regardless of where it sorts in the (possibly huge) room list. Best-effort:
- * needs a running SyncService; never throws.
+ * regardless of where it sorts in the (possibly huge) room list. Best-effort.
  */
 export async function subscribeToRoom(client: any, roomId: string): Promise<void> {
   try {
-    const sync = syncOf(client);
-    if (!sync) return;
+    // Prefer the started service; if a start is still in flight, wait for it.
+    let sync = runningSync;
+    if (!sync && syncPromise) sync = await syncPromise.catch(() => null);
+    if (!sync && client) { try { await startSync(client); sync = runningSync; } catch { /* ignore */ } }
+    if (!sync) {
+      console.debug("[room] no running SyncService to subscribe with");
+      return;
+    }
     await sync.roomListService().subscribeToRooms([roomId]);
-  } catch {
-    /* subscription is an optimization; fall back to awaiting/polling */
+    console.debug("[room] subscribed to", roomId);
+  } catch (e) {
+    console.debug("[room] subscribeToRooms failed:", String((e as Error)?.message ?? e));
   }
 }
 
@@ -80,9 +104,12 @@ export async function getRoomWhenReady(
   if (typeof client.awaitRoomRemoteEcho === "function") {
     try {
       const room = await withTimeout(client.awaitRoomRemoteEcho(roomId), timeoutMs);
-      if (room) return room;
-    } catch {
-      /* fall through to the poll with whatever time remains */
+      if (room) {
+        console.debug("[room] awaitRoomRemoteEcho resolved for", roomId);
+        return room;
+      }
+    } catch (e) {
+      console.debug("[room] awaitRoomRemoteEcho fell through:", String((e as Error)?.message ?? e));
     }
   }
 
