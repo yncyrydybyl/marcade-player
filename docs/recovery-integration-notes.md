@@ -82,3 +82,26 @@ already applied, so no CSS change is strictly required).
 - **CSS.** `.mc-recovery-input` is referenced but relies on the inline-style
   fallback; add a matching rule to `App.css` if a non-inline style is preferred
   (App.css is owned outside this change set).
+
+## Update 2026-09-01
+
+The open points above are resolved:
+
+- `recover()` → **`recoverAndFixBackup()`** (Element-X parity; repairs an
+  inconsistent backup key instead of failing after cross-signing import).
+- Error taxonomy: `classifyRecoveryError` splits `RecoveryError` by variant tag
+  (`SecretStorage` = wrong key, `Import` = key correct but stored secret
+  damaged, `Client` = network) and surfaces the `.inner` detail (capped).
+  `Import`-with-verified-device counts as success.
+- The dialog waits for `waitForE2eeInitializationTasks` before reading state,
+  waits bounded (20 s) for the verified flip after a successful recover, and
+  reports the "key accepted but secrets missing" case (#4859) explicitly.
+- SAS ("verify with another device") implemented — see ADR 0011 consequences.
+- Security review applied: `#restore` is build-gated (`VITE_E2E=1`/dev only),
+  incoming verification requests from other users are dropped, incoming
+  prompts never displace an open crypto dialog, deep-link widget installs
+  require a confirmation card, format hints never echo typed characters.
+- E2E regression suite: `~/projects/marcade/supertest/recovery-e2e.mjs`
+  (Element bootstraps a real recovery key → Marcade unlocks; SAS
+  Marcade ⇄ Element with emoji-equality assertion). Needs a
+  `VITE_E2E=1 npm run build` for the preview server.
