@@ -68,6 +68,13 @@ export async function buildClient(homeserverUrl: string): Promise<any> {
     // from the homeserver, so it's correct for any HS that advertises SSS.
     .slidingSyncVersionBuilder(sdk.SlidingSyncVersionBuilder.DiscoverNative)
     .indexeddbStore(store);
+  // NB: we intentionally do NOT set a ClientSessionDelegate here. It would persist
+  // refreshed tokens (nice for reload-survival), but its `retrieveSessionFrom
+  // keychain` reload callback must throw when there's no stored session — exactly
+  // the state during a FRESH SSO login — and that throw can wedge the WASM callback
+  // bridge, hanging `build()` until the 25s OIDC setup timeout. Reload-survival is
+  // instead handled by the on-401 force-refresh in api.ts (csFetch → the SDK's
+  // automatic OAuth refresh), which needs no delegate.
   return await builder.build();
 }
 
@@ -189,19 +196,40 @@ interface PersistedSession {
   oauthData?: string;
 }
 
+/** Map a rust-sdk FFI `Session`/`session()` snapshot to our persisted shape. */
+function sessionToPersisted(s: any): PersistedSession {
+  return {
+    accessToken: s.accessToken,
+    refreshToken: s.refreshToken ?? undefined,
+    userId: s.userId,
+    deviceId: s.deviceId,
+    homeserverUrl: s.homeserverUrl,
+    oauthData: s.oauthData ?? undefined,
+  };
+}
+
+/** Read the persisted session, or null (clearing a corrupt entry). */
+function readPersistedSession(): PersistedSession | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(SESSION_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as PersistedSession;
+  } catch {
+    clearPersistedSession();
+    return null;
+  }
+}
+
 /** Snapshot the authenticated client's session so a reload can restore it. */
 export async function persistSession(client: any): Promise<void> {
   try {
     const s = await client.session();
-    const p: PersistedSession = {
-      accessToken: s.accessToken,
-      refreshToken: s.refreshToken ?? undefined,
-      userId: s.userId,
-      deviceId: s.deviceId,
-      homeserverUrl: s.homeserverUrl,
-      oauthData: s.oauthData ?? undefined,
-    };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(p));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(sessionToPersisted(s)));
   } catch (e) {
     // Never block login on a persistence failure (e.g. storage disabled).
     // eslint-disable-next-line no-console
@@ -303,21 +331,8 @@ export async function consumeWipeOnBoot(): Promise<void> {
  * falls back to QR login rather than getting stuck.
  */
 export async function restorePersistedSession(): Promise<any | null> {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(SESSION_KEY);
-  } catch {
-    return null;
-  }
-  if (!raw) return null;
-
-  let p: PersistedSession;
-  try {
-    p = JSON.parse(raw) as PersistedSession;
-  } catch {
-    clearPersistedSession();
-    return null;
-  }
+  const p = readPersistedSession();
+  if (!p) return null;
 
   try {
     const sdk = (await import("@bindings")) as unknown as {
@@ -336,9 +351,15 @@ export async function restorePersistedSession(): Promise<any | null> {
     });
     return client;
   } catch (e) {
+    // Only a definitive auth rejection means the session is dead. Anything else
+    // (offline, homeserver hiccup, WASM init failure) must NOT clear the stored
+    // session — a reload on a train would otherwise permanently log the user out
+    // (and the next QR login wipes the crypto store on top).
+    const msg = String((e as Error)?.message ?? e);
+    const authDead = /M_UNKNOWN_TOKEN|UnknownToken|invalid.*token|401/i.test(msg);
     // eslint-disable-next-line no-console
-    console.warn("session restore failed; clearing persisted session:", e);
-    clearPersistedSession();
+    console.warn(`session restore failed (${authDead ? "auth — clearing" : "transient — keeping"}):`, e);
+    if (authDead) clearPersistedSession();
     return null;
   }
 }
