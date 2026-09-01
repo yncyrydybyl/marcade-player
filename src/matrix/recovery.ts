@@ -68,6 +68,14 @@ export interface TaskHandle {
  */
 export interface EncryptionApi {
   recover(recoveryKey: string, asyncOpts_?: { signal: AbortSignal }): Promise<void>;
+  recoverAndFixBackup(recoveryKey: string, asyncOpts_?: { signal: AbortSignal }): Promise<void>;
+  waitForE2eeInitializationTasks(asyncOpts_?: { signal: AbortSignal }): Promise<void>;
+  hasDevicesToVerifyAgainst(asyncOpts_?: { signal: AbortSignal }): Promise<boolean>;
+  userIdentity(
+    userId: string,
+    fallbackToServer: boolean,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<unknown | undefined>;
   enableRecovery(
     waitForBackupsToUpload: boolean,
     passphrase: string | undefined,
@@ -113,13 +121,170 @@ export function isDeviceUsable(s: EncryptionStatus): boolean {
  * Import cross-signing + backup secrets from Recovery using the user's recovery
  * key (a.k.a. security key/phrase). On success the device becomes verified and
  * key backup is enabled, so E2EE rooms decrypt. Throws on a wrong/malformed key.
+ *
+ * Uses `recoverAndFixBackup` (not plain `recover`), matching Element X: when the
+ * backup decryption key in secret storage is missing/invalid/inconsistent with
+ * the server's backup, plain `recover()` throws AFTER already importing
+ * cross-signing — the device is verified but the flow reports failure (upstream
+ * rust-sdk PR #6252 added the fixing variant for exactly this). The SDK strips
+ * all whitespace from the key itself, so only trim for tidiness — never
+ * re-format the input (it may be a passphrase on passphrase-protected accounts).
  */
 export async function recoverWithKey(
   enc: EncryptionApi,
   recoveryKey: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  await enc.recover(recoveryKey.trim(), signal ? { signal } : undefined);
+  await enc.recoverAndFixBackup(recoveryKey.trim(), signal ? { signal } : undefined);
+}
+
+/**
+ * What a failed `recover*` call means for the user. Derived from the uniffi
+ * `RecoveryError` variant tags (see the generated bindings + rust-sdk
+ * `bindings/matrix-sdk-ffi/src/encryption.rs`).
+ */
+export type RecoveryFailureKind =
+  /** Secret-storage unlock failed — wrong/malformed key (or wrong passphrase). */
+  | "wrong-key"
+  /**
+   * The key WAS accepted (secret storage opened) but importing a stored secret
+   * failed — the account's stored secrets are damaged, not the user's key.
+   * The device may still have become verified (check verificationState!).
+   */
+  | "import"
+  /** Network/SDK error — retrying can help; the key wasn't judged at all. */
+  | "network"
+  /** enableRecovery-only: a backup exists on the server we're not connected to. */
+  | "backup-exists"
+  | "unknown";
+
+export interface RecoveryFailure {
+  kind: RecoveryFailureKind;
+  /** Full technical detail (variant tag + inner messages) for logs/support. */
+  detail: string;
+}
+
+/**
+ * Map a rejected `recover*`/`enableRecovery` promise to a stable failure kind +
+ * the real underlying message. The generated uniffi errors carry the cause in
+ * `.inner` (`{errorMessage}` or `{source}`) — `e.message` is only
+ * `"RecoveryError.<Variant>"`, so surfacing `.inner` is what makes errors
+ * actionable (the old dialog dropped it, which made every failure look like a
+ * wrong key).
+ */
+export function classifyRecoveryError(e: unknown): RecoveryFailure {
+  const err = e as {
+    tag?: string;
+    inner?: { errorMessage?: string; source?: unknown };
+    message?: string;
+  } | null;
+  const detail = describeFfiError(e);
+  switch (err?.tag) {
+    case "SecretStorage":
+      return { kind: "wrong-key", detail };
+    case "Import":
+      return { kind: "import", detail };
+    case "Client":
+      return { kind: "network", detail };
+    case "BackupExistsOnServer":
+      return { kind: "backup-exists", detail };
+    default:
+      return { kind: "unknown", detail };
+  }
+}
+
+/** Flatten a (possibly nested) uniffi error into one readable line. */
+export function describeFfiError(e: unknown): string {
+  const parts: string[] = [];
+  let cur: unknown = e;
+  for (let depth = 0; cur && depth < 5; depth++) {
+    const err = cur as {
+      tag?: string;
+      message?: string;
+      inner?: { errorMessage?: string; msg?: string; source?: unknown };
+    };
+    if (err.message) parts.push(err.message);
+    else if (err.tag) parts.push(String(err.tag));
+    if (err.inner?.errorMessage) parts.push(err.inner.errorMessage);
+    if (err.inner?.msg) parts.push(err.inner.msg);
+    cur = err.inner?.source;
+  }
+  // Cap the detail: parts of it derive from server/account-data content, and a
+  // hostile or corrupt value must not flood the UI or the console.
+  const line = parts.filter(Boolean).join(": ").slice(0, 300);
+  return line || String(e).slice(0, 300);
+}
+
+/**
+ * Cosmetic sanity check of a pasted recovery key, for a HINT after a wrong-key
+ * error — never a gate (the input may be a recovery *passphrase*, which has no
+ * fixed format, and the SDK is the only authority on validity). A base58 key is
+ * 48 chars from the Bitcoin alphabet (no 0, O, I, l), whitespace irrelevant.
+ */
+export function recoveryKeyFormatHint(input: string): string | null {
+  const compact = input.replace(/\s+/g, "");
+  if (!compact) return null;
+  // Deliberately generic: echoing the offending characters would render
+  // fragments of the typed secret (possibly a passphrase) into the DOM.
+  if (/[^1-9A-HJ-NP-Za-km-z]/.test(compact)) {
+    return "it contains characters that never appear in a recovery key (0, O, I and l are never used) — if this is a recovery passphrase instead, check it for typos";
+  }
+  if (compact.length !== 48) {
+    return `a recovery key has 48 characters, this input has ${compact.length} — check for missing/extra characters (or it may be a passphrase)`;
+  }
+  return null;
+}
+
+/**
+ * Wait (via the E2EE init task) until verification/recovery state reads are
+ * meaningful. On a fresh restore the states are computed by a background task
+ * doing network round-trips; reading them earlier yields stale "unknown".
+ * Bounded — a hung init must not wedge the dialog.
+ */
+export async function waitForE2eeInit(enc: EncryptionApi, timeoutMs = 10_000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      enc.waitForE2eeInitializationTasks().catch(() => {}),
+      new Promise<void>((r) => {
+        timer = setTimeout(r, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Resolve `true` as soon as this device reads `verified`, `false` on timeout.
+ * Listener-driven (the listener replays the current value on attach), so it
+ * also covers the it-was-already-verified case with no race.
+ */
+export function waitForVerified(enc: EncryptionApi, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    let handle: TaskHandle | null = null;
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      // Cancel outside the FFI callback frame — freeing the listener from
+      // within its own dispatch is the kind of re-entrancy the uniffi layer
+      // is known to dislike (cf. rust-sdk #6669 for setDelegate).
+      queueMicrotask(() => handle?.cancel());
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    try {
+      handle = enc.verificationStateListener({
+        onUpdate: (n: number) => {
+          if ((VERIFICATION_BY_ORDINAL[n] ?? "unknown") === "verified") finish(true);
+        },
+      });
+    } catch {
+      finish(false);
+    }
+  });
 }
 
 /** Progress of {@link enableRecovery}, surfaced to the UI as a string tag. */
