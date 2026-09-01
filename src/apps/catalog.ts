@@ -183,12 +183,18 @@ const STORE_META: Record<string, { emoji: string; category: WidgetCategory }> = 
  * toolkit receives the params it needs (widgetId/user/room/base/device + client
  * theme). Placeholders are resolved by `widget/template.ts` at install time.
  */
-const STORE_URL_TEMPLATE =
+export const STORE_URL_TEMPLATE =
   // Query-string form (NOT a `#/?…` hash): the matrix-widget-toolkit reads
   // parentUrl/widgetId only from window.location.search, and the client appends
   // those, so the widget params must live in the query too.
+  //
+  // Do NOT put `widgetId` here: the client (App.tsx openWidget) always appends
+  // `&widgetId=<id>` when launching. A `widgetId` in the template too makes it
+  // appear twice → the toolkit's `qs.parse` yields an ARRAY → its `typeof
+  // widgetId === "string"` check fails → it throws `Missing parameter "widgetId"`
+  // and shows the mobile/handshake-failed screen. `matrix_widget_id` (a distinct
+  // key the client does NOT append) stays, for widgets that read that variant.
   "?theme=$org.matrix.msc2873.client_theme" +
-  "&widgetId=$matrix_widget_id" +
   "&matrix_user_id=$matrix_user_id" +
   "&matrix_room_id=$matrix_room_id" +
   "&matrix_widget_id=$matrix_widget_id" +
@@ -199,6 +205,23 @@ const STORE_URL_TEMPLATE =
   "&matrix_client_theme=$org.matrix.msc2873.client_theme" +
   "&matrix_base_url=$org.matrix.msc4039.matrix_base_url" +
   "&matrix_device_id=$org.matrix.msc3819.matrix_device_id";
+
+/**
+ * Ensure a widget URL carries the toolkit's parameter template. Deep-links and
+ * the quick-load form accept a bare hosted-bundle URL (e.g.
+ * `https://marcade.store/apps/net.nordeck.neoboard/latest/`); without the
+ * `$matrix_*` template the resolved iframe URL lacks user/room/device params and
+ * the matrix-widget-toolkit rejects it ("Wrong widget registration"). This
+ * appends the SAME template `storeEntryToApp` gives Apps-tab installs, so a plain
+ * link registers correctly. A URL that already has a query, a hash, or `$`
+ * placeholders is assumed complete and returned untouched.
+ */
+export function ensureWidgetTemplate(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  if (rawUrl.includes("$") || rawUrl.includes("?") || rawUrl.includes("#")) return rawUrl;
+  const base = rawUrl.endsWith("/") ? rawUrl : `${rawUrl}/`;
+  return base + STORE_URL_TEMPLATE;
+}
 
 function storeEntryToApp(e: StoreCatalogEntry): WidgetApp | null {
   if (!e.hosted || !e.app_url) return null; // only installable, self-contained bundles
