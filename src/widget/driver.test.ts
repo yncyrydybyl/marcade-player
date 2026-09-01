@@ -7,9 +7,12 @@ import type { Ffi } from "../matrix/ffi";
  * - G6: teardown aborts driver.run + frees the FFI objects, idempotently, so a
  *   React StrictMode remount doesn't leave two live drivers ("FnOnce called more
  *   than once").
- * - N1: driver.run is deferred until the iframe `load` event so the one-shot
- *   `capabilities` request isn't dropped into a not-yet-listening widget document
- *   (with a timeout fallback if load never fires).
+ * - N1 / cached-load race: driver.run (which emits the one-shot `capabilities`
+ *   request) is deferred until the widget's FIRST inbound message — proof its
+ *   `message` listener is attached — so the request isn't dropped into a
+ *   not-yet-listening document. A cached bundle fires iframe `load` before its JS
+ *   runs, so `load` is NOT a safe gate; the first widget message is. A timeout
+ *   fallback covers a widget that never speaks first.
  */
 describe("runWidgetPump lifecycle", () => {
   const winListeners: Record<string, Set<EventListener>> = {};
@@ -43,13 +46,21 @@ describe("runWidgetPump lifecycle", () => {
       uniffiDestroy: vi.fn(),
     };
     const ffi = { makeWidgetDriver: vi.fn(() => ({ driver, handle })) } as unknown as Ffi;
-    const iframeListeners: Record<string, Set<EventListener>> = {};
     const iframe = {
       contentWindow: {},
-      addEventListener: (t: string, fn: EventListener) => (iframeListeners[t] ??= new Set()).add(fn),
-      removeEventListener: (t: string, fn: EventListener) => iframeListeners[t]?.delete(fn),
+      addEventListener: () => {},
+      removeEventListener: () => {},
     } as unknown as HTMLIFrameElement;
-    const fireLoad = () => iframeListeners.load?.forEach((fn) => (fn as () => void)());
+    // Simulate the widget posting its first message (e.g. supported_api_versions)
+    // from its own origin — this is what proves its listener is attached.
+    const fireMessage = () =>
+      winListeners.message?.forEach((fn) =>
+        fn({
+          source: (iframe as unknown as { contentWindow: unknown }).contentWindow,
+          origin: "https://widget.example",
+          data: { api: "fromWidget", action: "supported_api_versions" },
+        } as unknown as MessageEvent),
+      );
     const dispose = runWidgetPump({
       ffi,
       room: {},
@@ -59,20 +70,27 @@ describe("runWidgetPump lifecycle", () => {
       iframe,
       mode: "strict",
     });
-    return { driver, handle, dispose, runSignals, fireLoad };
+    return { driver, handle, dispose, runSignals, fireMessage };
   }
 
-  it("attaches the message listener immediately but defers driver.run until iframe load", () => {
-    const { driver, runSignals, fireLoad } = startPump();
+  it("attaches the message listener immediately but defers driver.run until the widget's first message", () => {
+    const { driver, runSignals, fireMessage } = startPump();
     expect(winListeners.message?.size).toBe(1); // listening early — no dropped message
-    expect(driver.run).not.toHaveBeenCalled(); // gated on load
-    fireLoad();
+    expect(driver.run).not.toHaveBeenCalled(); // gated on the widget speaking first
+    fireMessage();
     expect(driver.run).toHaveBeenCalledTimes(1);
     expect(runSignals[0]).toBeInstanceOf(AbortSignal);
     expect(runSignals[0]!.aborted).toBe(false);
   });
 
-  it("falls back to starting after a timeout if load never fires", () => {
+  it("starts the driver only once even if the widget sends several messages", () => {
+    const { driver, fireMessage } = startPump();
+    fireMessage();
+    fireMessage();
+    expect(driver.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to starting after a timeout if the widget never speaks first", () => {
     const { driver } = startPump();
     expect(driver.run).not.toHaveBeenCalled();
     vi.advanceTimersByTime(3000);
@@ -80,8 +98,8 @@ describe("runWidgetPump lifecycle", () => {
   });
 
   it("aborts + frees the FFI objects on dispose, idempotently", () => {
-    const { driver, handle, dispose, runSignals, fireLoad } = startPump();
-    fireLoad();
+    const { driver, handle, dispose, runSignals, fireMessage } = startPump();
+    fireMessage();
     dispose();
     expect(runSignals[0]!.aborted).toBe(true);
     expect(winListeners.message?.size ?? 0).toBe(0);
@@ -91,10 +109,10 @@ describe("runWidgetPump lifecycle", () => {
     expect(driver.uniffiDestroy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not start the driver if disposed before load fires", () => {
-    const { driver, dispose, fireLoad } = startPump();
+  it("does not start the driver if disposed before the widget speaks", () => {
+    const { driver, dispose, fireMessage } = startPump();
     dispose();
-    fireLoad();
+    fireMessage();
     vi.advanceTimersByTime(3000);
     expect(driver.run).not.toHaveBeenCalled();
   });
