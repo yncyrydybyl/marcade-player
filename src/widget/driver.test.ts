@@ -117,3 +117,214 @@ describe("runWidgetPump lifecycle", () => {
     expect(driver.run).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * MSC4515 shim contract (see rtcTransports docs in driver.ts):
+ * - Inbound: `org.matrix.msc4515.get_rtc_transports` is answered by the pump
+ *   itself via postMessage (never forwarded to the 0.18 machine, which would
+ *   reject it as an unknown variant) — but ONLY once consent exists: probe
+ *   mode, or a strict pump re-run with a non-empty approved set. Pre-consent
+ *   the reply is an error and the transports provider is never invoked (the
+ *   shim bypasses the ADR-0006 chokepoint, so it must not leak homeserver RTC
+ *   config early).
+ * - Outbound: the machine's `supported_api_versions` response gets
+ *   "org.matrix.msc4515" appended (once) so widgets probe the action at all.
+ */
+describe("runWidgetPump MSC4515 shim", () => {
+  const winListeners: Record<string, Set<EventListener>> = {};
+  const WIDGET_ORIGIN = "https://widget.example";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    (globalThis as unknown as { window: unknown }).window = {
+      addEventListener: (t: string, fn: EventListener) => (winListeners[t] ??= new Set()).add(fn),
+      removeEventListener: (t: string, fn: EventListener) => winListeners[t]?.delete(fn),
+    };
+  });
+  afterEach(() => {
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+    delete (globalThis as unknown as { window?: unknown }).window;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  type PumpOpts = Parameters<typeof runWidgetPump>[0];
+
+  function startPump(overrides: {
+    mode?: PumpOpts["mode"];
+    approved?: PumpOpts["approved"];
+    rtcTransports?: PumpOpts["rtcTransports"];
+    /** JSON strings handle.recv() yields in order; afterwards it hangs. */
+    recvQueue?: string[];
+  } = {}) {
+    const driver = {
+      run: vi.fn(() => new Promise<void>(() => {})), // never resolves (widget lifetime)
+      uniffiDestroy: vi.fn(),
+    };
+    const recvQueue = [...(overrides.recvQueue ?? [])];
+    const handle = {
+      send: vi.fn(async () => {}),
+      recv: vi.fn(() =>
+        recvQueue.length > 0
+          ? Promise.resolve<string | undefined>(recvQueue.shift())
+          : new Promise<string | undefined>(() => {}),
+      ),
+      uniffiDestroy: vi.fn(),
+    };
+    const ffi = { makeWidgetDriver: vi.fn(() => ({ driver, handle })) } as unknown as Ffi;
+    // Fake iframe whose contentWindow records what the pump posts back at it.
+    const posted: { data: Record<string, unknown>; target: string }[] = [];
+    const contentWindow = {
+      postMessage: vi.fn((data: Record<string, unknown>, target: string) =>
+        posted.push({ data, target }),
+      ),
+    };
+    const iframe = {
+      contentWindow,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as HTMLIFrameElement;
+    // Synthetic widget->pump message: source must be OUR iframe's contentWindow
+    // and origin must match the resolved URL's origin or strict mode drops it.
+    const fire = (data: unknown) =>
+      winListeners.message?.forEach((fn) =>
+        fn({ source: contentWindow, origin: WIDGET_ORIGIN, data } as unknown as MessageEvent),
+      );
+    const dispose = runWidgetPump({
+      ffi,
+      room: {},
+      widgetId: "w",
+      resolvedUrl: `${WIDGET_ORIGIN}/`,
+      initAfterContentLoad: false,
+      iframe,
+      mode: overrides.mode ?? "strict",
+      approved: overrides.approved,
+      rtcTransports: overrides.rtcTransports,
+    });
+    return { driver, handle, dispose, fire, posted };
+  }
+
+  const rtcRequest = {
+    api: "fromWidget",
+    requestId: "r1",
+    widgetId: "w",
+    action: "org.matrix.msc4515.get_rtc_transports",
+    data: {},
+  };
+  // The shim resolves promises (provider -> reply -> postMessage); flush the
+  // microtask queue under fake timers the same way async pump code settles.
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it("strict + approved: answers get_rtc_transports itself with the provider's transports", async () => {
+    const transports = [{ type: "livekit", livekit_service_url: "https://sfu.example" }];
+    const provider = vi.fn(async () => transports);
+    const { handle, fire, posted } = startPump({
+      approved: new Set(["m.always_on_screen"]),
+      rtcTransports: provider,
+    });
+    fire(rtcRequest);
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0].target).toBe(WIDGET_ORIGIN); // exact origin, never "*" in strict
+    expect(posted[0].data).toEqual({ ...rtcRequest, response: { rtc_transports: transports } });
+    // Answered by the pump — never forwarded into the machine.
+    expect(handle.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["undefined approved set", undefined],
+    ["empty approved set", new Set<string>()],
+  ])("strict pre-consent (%s): replies with an error and never invokes the provider", async (_name, approved) => {
+    const provider = vi.fn(async () => [{ type: "livekit" }]);
+    const { handle, fire, posted } = startPump({ approved, rtcTransports: provider });
+    fire(rtcRequest);
+    await flush();
+    expect(provider).not.toHaveBeenCalled(); // no RTC config leak before consent
+    expect(posted).toHaveLength(1);
+    const response = posted[0].data.response as { error?: { message?: string } };
+    expect(response.error?.message).toMatch(/consent|authoriz/i);
+    expect(handle.send).not.toHaveBeenCalled();
+  });
+
+  it("probe mode: answers with transports even without an approved set", async () => {
+    const transports = [{ type: "livekit" }];
+    const provider = vi.fn(async () => transports);
+    const { fire, posted } = startPump({ mode: "probe", rtcTransports: provider });
+    fire(rtcRequest);
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0].data.response).toEqual({ rtc_transports: transports });
+  });
+
+  it("replies with an error (and doesn't crash) when the transports provider rejects", async () => {
+    const provider = vi.fn(async (): Promise<unknown[]> => {
+      throw new Error("boom");
+    });
+    const { fire, posted } = startPump({ approved: new Set(["x"]), rtcTransports: provider });
+    fire(rtcRequest);
+    await flush(); // an unhandled rejection here would fail the test run
+    expect(posted).toHaveLength(1);
+    const response = posted[0].data.response as { error?: { message?: string } };
+    expect(response.error).toBeDefined();
+    expect(response.error?.message).toBeTruthy();
+  });
+
+  it("without opts.rtcTransports the action is forwarded to the machine like any message", async () => {
+    const { handle, fire, posted } = startPump({ approved: new Set(["x"]) });
+    fire(rtcRequest);
+    await flush();
+    expect(handle.send).toHaveBeenCalledWith(JSON.stringify(rtcRequest));
+    expect(posted).toHaveLength(0); // no shim reply
+  });
+
+  it("appends org.matrix.msc4515 to the machine's supported_api_versions response", async () => {
+    const versionsMsg = {
+      api: "fromWidget",
+      requestId: "v1",
+      action: "supported_api_versions",
+      response: { supported_versions: ["0.0.1", "0.0.2"] },
+    };
+    const { fire, posted } = startPump({
+      rtcTransports: async () => [],
+      recvQueue: [JSON.stringify(versionsMsg)],
+    });
+    fire({ api: "fromWidget", action: "supported_api_versions" }); // start the driver + recv loop
+    await flush();
+    expect(posted).toHaveLength(1);
+    const versions = (posted[0].data.response as { supported_versions: string[] })
+      .supported_versions;
+    expect(versions).toEqual(["0.0.1", "0.0.2", "org.matrix.msc4515"]);
+  });
+
+  it("does not duplicate the version string when the machine already advertises it", async () => {
+    const versionsMsg = {
+      action: "supported_api_versions",
+      response: { supported_versions: ["0.0.1", "org.matrix.msc4515"] },
+    };
+    const { fire, posted } = startPump({
+      rtcTransports: async () => [],
+      recvQueue: [JSON.stringify(versionsMsg)],
+    });
+    fire({ api: "fromWidget", action: "supported_api_versions" });
+    await flush();
+    expect(posted).toHaveLength(1);
+    const versions = (posted[0].data.response as { supported_versions: string[] })
+      .supported_versions;
+    expect(versions.filter((v) => v === "org.matrix.msc4515")).toHaveLength(1);
+    expect(versions).toEqual(["0.0.1", "org.matrix.msc4515"]);
+  });
+
+  it("leaves supported_api_versions untouched when rtcTransports is not configured", async () => {
+    const versionsMsg = {
+      action: "supported_api_versions",
+      response: { supported_versions: ["0.0.1", "0.0.2"] },
+    };
+    const { fire, posted } = startPump({ recvQueue: [JSON.stringify(versionsMsg)] });
+    fire({ api: "fromWidget", action: "supported_api_versions" });
+    await flush();
+    expect(posted).toHaveLength(1);
+    expect(posted[0].data).toEqual(versionsMsg); // passes through unmodified
+  });
+});
