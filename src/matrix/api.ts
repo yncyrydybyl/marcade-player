@@ -8,7 +8,6 @@
  */
 
 import { WIDGET_STATE_TYPES, parseRoomWidgets, type DiscoveredWidget } from "../widget/discovery";
-import { resolveWidgetUrl } from "../widget/template";
 import type { WidgetApp } from "../apps/catalog";
 
 export interface SessionInfo {
@@ -323,22 +322,20 @@ export async function addWidgetToRoom(
   const widgetId = `marcade-${app.id}-${Date.now().toString(36)}`;
   const rawUrl = app.custom ? (overrideUrl ?? "") : app.url;
   if (!rawUrl) throw new Error("a widget URL is required");
-  const url = resolveWidgetUrl(rawUrl, {
-    widgetId,
-    userId: s.userId,
-    roomId,
-    deviceId: s.deviceId,
-    baseUrl: s.baseUrl,
-    clientTheme: "dark",
-  });
   // matrix-widget-toolkit widgets (Nordeck: NeoBoard/poll/…) declare
   // waitForIframeLoad:false and never send content_loaded — waiting for it
   // deadlocks the capability handshake. Detect them (hosted store bundles or a
   // toolkit-style param) and store the right flag.
-  const isToolkit = /\/apps\/[^/]+\/(latest|\d)/.test(url) || /[?&](widgetId|matrix_widget_id)=/.test(url);
+  const isToolkit =
+    /\/apps\/[^/]+\/(latest|\d)/.test(rawUrl) || /[?&](widgetId|matrix_widget_id)=/.test(rawUrl);
   const content = {
     type: app.type,
-    url,
+    // Store the TEMPLATE ($placeholders intact), like Element does — clients
+    // resolve at render time (openWidget → resolveWidgetUrl). Storing a
+    // resolved URL broke deep-link dedupe (the per-install matrix_widget_id
+    // made every comparison miss, stacking one state event per visit) and
+    // leaked user id/device id into room state for no benefit.
+    url: rawUrl,
     name: app.name,
     creatorUserId: s.userId,
     waitForIframeLoad: !isToolkit,
@@ -353,7 +350,7 @@ export async function addWidgetToRoom(
   // Hand back the widget we just wrote so callers don't need a state re-fetch.
   return {
     widgetId,
-    rawUrl: url,
+    rawUrl,
     name: app.name,
     type: app.type,
     waitForIframeLoad: !isToolkit,
