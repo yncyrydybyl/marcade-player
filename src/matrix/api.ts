@@ -61,6 +61,25 @@ export interface RoomSummary {
   widgets: DiscoveredWidget[];
 }
 
+/**
+ * Thrown when the session is definitively dead (401 even after a forced token
+ * refresh). Carries a `code` so callers branch on the TYPE, never on message
+ * text — server response bodies get interpolated into other error messages, so
+ * a substring match would let a hostile homeserver response force a logout.
+ */
+export class AuthExpiredError extends Error {
+  readonly code = "auth-expired" as const;
+  constructor() {
+    super("Your session has expired — please sign in again.");
+    this.name = "AuthExpiredError";
+  }
+}
+
+/** Type guard robust across bundling/realm boundaries (checks the code field). */
+export function isAuthExpiredError(e: unknown): boolean {
+  return (e as { code?: string })?.code === "auth-expired";
+}
+
 async function csFetch(s: SessionInfo, path: string, init?: RequestInit): Promise<Response> {
   const once = async () => {
     const token = await s.getToken();
@@ -83,7 +102,7 @@ async function csFetch(s: SessionInfo, path: string, init?: RequestInit): Promis
     await s.refresh();
     res = await once();
     if (res.status === 401) {
-      throw new Error("Your session has expired — please sign in again.");
+      throw new AuthExpiredError();
     }
     return res;
   }
