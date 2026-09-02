@@ -51,14 +51,99 @@ export interface QrLoginCallbacks {
  */
 const STORE_NAME = "marcade";
 
+/**
+ * Keeps delegate objects (and the TaskHandles `setDelegate` returns) reachable
+ * for the page's lifetime. The generated bindings free Rust handles via a
+ * FinalizationRegistry — if a delegate or its TaskHandle is GC'd, the Rust-side
+ * listener task is aborted and callbacks silently stop firing (ubrn #406).
+ */
+const RETAINED_DELEGATES: unknown[] = [];
+
+/**
+ * Dependencies for the session delegate, injectable for unit tests (the real
+ * ones come from the FFI bindings, which don't load under vitest/jsdom).
+ */
+export interface SessionDelegateDeps {
+  /** Wraps a message as the FFI's expected error type (`ClientError.Generic`). */
+  makeError: (msg: string) => Error;
+  /** `SlidingSyncVersion.Native` — restore always uses native sliding sync. */
+  slidingSyncVersionNative: unknown;
+}
+
+/**
+ * The FFI `ClientSessionDelegate`, the load-bearing half of persistent login:
+ * MAS rotates the refresh token on EVERY refresh (single-use), and the rotated
+ * pair lives only in SDK memory — it is never written to IndexedDB. Without
+ * this delegate the localStorage snapshot stays frozen at login time, so the
+ * first reload after a rotation restores an already-consumed refresh token and
+ * MAS refuses it ("Your session has expired"). `saveSessionInKeychain` fires
+ * after every OAuth refresh, strictly AFTER the client's in-memory tokens are
+ * updated, so `session` here always holds the fresh pair.
+ *
+ * Both callbacks are called synchronously over the WASM callback bridge: they
+ * must not await, and must not re-enter the FFI (ubrn AB-BA deadlock class,
+ * uniffi-bindgen-react-native #157/#243). localStorage-only is safe.
+ */
+export function makeSessionDelegate(deps: SessionDelegateDeps): {
+  saveSessionInKeychain(session: any): void;
+  retrieveSessionFromKeychain(userId: string): any;
+} {
+  return {
+    saveSessionInKeychain(session: any): void {
+      try {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(sessionToPersisted(session)));
+      } catch {
+        // A storage failure must never break the refresh itself; the SDK only
+        // logs a throw here anyway. Worst case the next reload loses the
+        // session — same as before this delegate existed.
+      }
+    },
+    retrieveSessionFromKeychain(userId: string): any {
+      // Only ever invoked under CrossProcessLockConfig.MultiProcess (the
+      // cross-process hash-mismatch reload path). We build SingleProcess, so in
+      // practice this never runs — implemented anyway so a future config change
+      // can't hit an unimplemented callback. NB: this is exactly the callback
+      // whose throw-on-fresh-login used to scare us off setSessionDelegate; on
+      // this SDK rev it is NOT called during build()/login at all.
+      const p = readPersistedSession();
+      if (!p || p.userId !== userId) {
+        // Expected-error type so the vtable lowers it as ClientError instead of
+        // an internal (bridge-wedging) failure.
+        throw deps.makeError(`no persisted session for ${userId}`);
+      }
+      return {
+        accessToken: p.accessToken,
+        refreshToken: p.refreshToken,
+        userId: p.userId,
+        deviceId: p.deviceId,
+        homeserverUrl: p.homeserverUrl,
+        oauthData: p.oauthData ?? (p as unknown as { oidcData?: string }).oidcData,
+        slidingSyncVersion: deps.slidingSyncVersionNative,
+      };
+    },
+  };
+}
+
 /** Build an unauthenticated client against a homeserver, persisting to IndexedDB. */
 export async function buildClient(homeserverUrl: string): Promise<any> {
   const sdk = (await import("@bindings")) as unknown as {
     ClientBuilder: new () => any;
     IndexedDbStoreBuilder: new (name: string) => any;
     SlidingSyncVersionBuilder: { DiscoverNative: unknown };
+    SlidingSyncVersion: { Native: unknown };
+    ClientError: { Generic: new (inner: { msg: string }) => Error };
   };
   const store = new sdk.IndexedDbStoreBuilder(STORE_NAME);
+  // Persist rotated tokens (see makeSessionDelegate). Under the default
+  // SingleProcess lock config the retrieve callback is never called — including
+  // during a fresh SSO login — so this cannot re-introduce the historical
+  // "throwing retrieveSessionFromKeychain wedges build() for 25s" hang; only
+  // saveSessionInKeychain ever fires, and only after refreshes.
+  const sessionDelegate = makeSessionDelegate({
+    makeError: (msg) => new sdk.ClientError.Generic({ msg }),
+    slidingSyncVersionNative: sdk.SlidingSyncVersion.Native,
+  });
+  RETAINED_DELEGATES.push(sessionDelegate);
   const builder = new sdk.ClientBuilder()
     .homeserverUrl(homeserverUrl)
     // Discover + use native sliding sync (MSC4186). Without this the SyncService
@@ -67,15 +152,53 @@ export async function buildClient(homeserverUrl: string): Promise<any> {
     // SlidingSyncVersion.Native on restoreSession. DiscoverNative negotiates it
     // from the homeserver, so it's correct for any HS that advertises SSS.
     .slidingSyncVersionBuilder(sdk.SlidingSyncVersionBuilder.DiscoverNative)
-    .indexeddbStore(store);
-  // NB: we intentionally do NOT set a ClientSessionDelegate here. It would persist
-  // refreshed tokens (nice for reload-survival), but its `retrieveSessionFrom
-  // keychain` reload callback must throw when there's no stored session — exactly
-  // the state during a FRESH SSO login — and that throw can wedge the WASM callback
-  // bridge, hanging `build()` until the 25s OIDC setup timeout. Reload-survival is
-  // instead handled by the on-401 force-refresh in api.ts (csFetch → the SDK's
-  // automatic OAuth refresh), which needs no delegate.
+    .indexeddbStore(store)
+    .setSessionDelegate(sessionDelegate);
   return await builder.build();
+}
+
+/** Clients that already have a ClientDelegate — `setDelegate` is one-shot. */
+const AUTH_DELEGATE_ATTACHED = new WeakSet<object>();
+
+/**
+ * Register the FFI `ClientDelegate` so a dead session surfaces as a clean
+ * re-login prompt instead of an eternal red 401 error. `didReceiveAuthError`
+ * fires when a request 401s AND the SDK cannot recover by refreshing — for MAS
+ * that is chiefly `invalid_grant` on a revoked/expired refresh token.
+ * `isSoftLogout=true` means the server kept the device + E2EE identity: keep
+ * the crypto store and only re-auth. `false` means the session is dead.
+ *
+ * The callback arrives from a Rust `spawn_blocking` context: `onAuthError`
+ * must not call back into the FFI synchronously.
+ */
+export function attachAuthErrorDelegate(
+  client: any,
+  onAuthError: (isSoftLogout: boolean) => void,
+): void {
+  if (!client || AUTH_DELEGATE_ATTACHED.has(client)) return;
+  try {
+    const delegate = {
+      didReceiveAuthError(isSoftLogout: boolean): void {
+        try {
+          onAuthError(!!isSoftLogout);
+        } catch {
+          /* never throw across the callback bridge */
+        }
+      },
+      onBackgroundTaskErrorReport(_taskName: string, _error: unknown): void {
+        /* not interesting for auth handling */
+      },
+    };
+    // The returned TaskHandle's Drop aborts the Rust listener task — retain it
+    // (and the delegate) or GC silently disables auth-error delivery.
+    const handle = client.setDelegate(delegate);
+    RETAINED_DELEGATES.push(delegate, handle);
+    AUTH_DELEGATE_ATTACHED.add(client);
+  } catch (e) {
+    // Best-effort: without the delegate we fall back to the csFetch 401 path.
+    // eslint-disable-next-line no-console
+    console.warn("could not attach auth-error delegate:", e);
+  }
 }
 
 /**
@@ -180,7 +303,14 @@ export async function restoreFromToken(s: RestoreSession): Promise<any> {
  * ids, and the opaque `oidcData` blob needed to refresh MAS tokens) to
  * localStorage, and on the next app start we restore it against the same
  * IndexedDB store. Nothing secret beyond the tokens the SDK already holds in
- * IndexedDB is added; localStorage keeps only what `restoreSession` needs.
+ * memory is added; localStorage keeps only what `restoreSession` needs.
+ *
+ * The login-time snapshot alone is NOT enough: MAS rotates the (single-use)
+ * refresh token on every refresh, so the snapshot goes stale within minutes of
+ * active use and the next reload would restore a consumed token — MAS's reuse
+ * detection then kills the whole session ("Your session has expired"). The
+ * ClientSessionDelegate in `buildClient` (see makeSessionDelegate) re-snapshots
+ * after every rotation, keeping this key permanently restorable.
  */
 const SESSION_KEY = "marcade.session.v1";
 
