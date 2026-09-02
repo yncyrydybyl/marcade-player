@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
 import {
+  attachAuthErrorDelegate,
   buildClient,
   clearPersistedSession,
   clearRecoveryDismissed,
@@ -24,12 +25,14 @@ import {
   type QrPhase,
 } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
+import { acquireTabLock, stealTabLock } from "./matrix/tabLock";
 import {
   addWidgetToRoom,
   createRoom,
   fetchRoomWidgets,
   getRtcTransports,
   getSessionInfo,
+  isAuthExpiredError,
   listRooms,
   listRoomsViaSync,
   type RoomSummary,
@@ -183,6 +186,19 @@ export function App() {
   // If this page was opened as the OIDC callback popup, hand the URL back to the
   // opener and close — computed once so the render can short-circuit (see below).
   const [oidcPopup] = useState(() => handleOidcPopupCallback());
+  // Single-active-tab guard (persistent login): MAS refresh tokens are
+  // single-use, so two tabs each running an SDK client would rotate the same
+  // token against each other and one of them would kill the session. Only the
+  // lock-holding tab builds a client; others show a takeover screen.
+  const [tabLockState, setTabLockState] = useState<"checking" | "active" | "blocked">("checking");
+  // Guards the takeover button: a second click while the steal is pending would
+  // issue a second {steal:true} request that aborts our OWN freshly-held lock
+  // (→ spurious reload of the tab the user just claimed).
+  const [takingOver, setTakingOver] = useState(false);
+  // The session is dead (refresh token revoked/expired) — surfaced by the SDK's
+  // ClientDelegate.didReceiveAuthError or the csFetch 401 backstop. Rendered as
+  // an explicit re-login prompt instead of an eternal red error blob.
+  const [authExpired, setAuthExpired] = useState<null | { soft: boolean }>(null);
 
   // Login flow state.
   const [phase, setPhase] = useState<QrPhase | "">("");
@@ -264,6 +280,9 @@ export function App() {
   // see isRestoreUrl.
   useEffect(() => {
     if (bindings !== "ready") return;
+    // Even the test path respects the single-active-tab lock — a blocked tab
+    // must never run a second token-rotating client behind the takeover screen.
+    if (tabLockState !== "active") return;
     if (!isRestoreUrl()) return;
     const p = new URLSearchParams(window.location.hash.slice(1));
     if (!p.get("restore")) return;
@@ -300,7 +319,8 @@ export function App() {
         setActiveWidgetKey(key);
       }
     })().catch((e) => setError(String((e as Error)?.stack ?? e)));
-  }, [bindings]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bindings, tabLockState]);
 
   // Restore a persisted session on startup so a reload keeps the user signed in
   // (G1). Skips the TEST-ONLY #restore path (it builds its own client) and any
@@ -308,6 +328,13 @@ export function App() {
   // shows only when there is genuinely no session to restore.
   useEffect(() => {
     if (bindings !== "ready") return;
+    // Only the active tab builds a client (see the tab-lock effect); while the
+    // lock outcome is pending we keep `restoring` up so the login card doesn't
+    // flash, and a blocked tab never restores at all.
+    if (tabLockState !== "active") {
+      if (tabLockState === "blocked") setRestoring(false);
+      return;
+    }
     if (isRestoreUrl() || client || !hasPersistedSession()) {
       setRestoring(false);
       return;
@@ -347,7 +374,7 @@ export function App() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bindings]);
+  }, [bindings, tabLockState]);
 
   // Clear the recovery banner the moment this device reads verified — from
   // recovery, SAS, or any out-of-band verification. Without this the banner
@@ -410,7 +437,8 @@ export function App() {
   }, [client, session]);
 
   const login = async () => {
-    if (loggingIn) return;
+    // Only the active tab may build a client (token-rotation single-writer).
+    if (loggingIn || tabLockState !== "active") return;
     setLoggingIn(true);
     setError("");
     setUserCode("");
@@ -472,7 +500,7 @@ export function App() {
   // fresh, unverified device with no cross-signing/backup secrets, so we gate the
   // recovery dialog afterwards when the device can't yet decrypt E2EE.
   const loginSso = async () => {
-    if (loggingIn) return;
+    if (loggingIn || tabLockState !== "active") return;
     setLoggingIn(true);
     setError("");
     setUserCode("");
@@ -522,6 +550,58 @@ export function App() {
   useEffect(() => {
     void consumeWipeOnBoot();
   }, []);
+
+  // Become (or fail to become) the active tab. The OIDC popup is excluded — it
+  // only posts its callback URL back to the opener and closes. If another tab
+  // steals the lock later, reload: the fresh page fails to reacquire and lands
+  // on the takeover screen — crucially WITHOUT a live SDK client that would
+  // keep rotating the (single-use) refresh token behind the active tab's back.
+  useEffect(() => {
+    if (oidcPopup) return;
+    let disposed = false;
+    void acquireTabLock(() => window.location.reload()).then((r) => {
+      if (!disposed) setTabLockState(r.state === "blocked" ? "blocked" : "active");
+    });
+    return () => {
+      disposed = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A dead session (typically: MAS refused the refresh token — revoked, or
+  // rotated away by another client) → explicit re-login prompt. Soft logout
+  // keeps the device + E2EE identity server-side, so we must NOT wipe the
+  // crypto store for it; the hard case only clears the token snapshot (the
+  // login flows manage their own store wipes).
+  const onSessionDead = useCallback((soft: boolean) => {
+    if (!soft) clearPersistedSession();
+    setAuthExpired({ soft });
+  }, []);
+
+  // Register the SDK-level auth-error listener for every client we adopt
+  // (QR, SSO, restore, #restore) — attachAuthErrorDelegate dedupes per client,
+  // so StrictMode's double effect run is harmless.
+  useEffect(() => {
+    if (!client) return;
+    attachAuthErrorDelegate(client, onSessionDead);
+  }, [client, onSessionDead]);
+
+  // Route errors from CS-API calls: the csFetch session-expired sentinel turns
+  // into the re-login prompt (backstop for the delegate above); everything else
+  // stays a plain error message.
+  const surfaceError = useCallback(
+    (e: unknown) => {
+      // Typed check, NOT a message-substring match: server response bodies get
+      // interpolated into other errors, so matching prose would let a hostile
+      // response force clearPersistedSession (security review, 2026-09-02).
+      if (isAuthExpiredError(e)) {
+        onSessionDead(false);
+      } else {
+        setError(String((e as Error)?.message ?? e));
+      }
+    },
+    [onSessionDead],
+  );
 
   // Sign out (issue #6): revoke the session server-side (best-effort, so the
   // device is dropped and doesn't count toward the MAS device limit), forget the
@@ -575,11 +655,11 @@ export function App() {
         await listRooms(sessionInfo, onProgress, ac.signal);
       }
     } catch (e) {
-      if (!ac.signal.aborted) setError(String((e as Error)?.message ?? e));
+      if (!ac.signal.aborted) surfaceError(e);
     } finally {
       if (!ac.signal.aborted || roomsAbort.current === ac) setRoomsLoading(false);
     }
-  }, [client, sessionInfo]);
+  }, [client, sessionInfo, surfaceError]);
 
   // MSC4143 transport discovery for call widgets (Element Call) — answered at
   // the pump level because the vendored rust machine predates upstream #6791.
@@ -602,11 +682,14 @@ export function App() {
       if (cancelled) return;
       setSessionInfo(info);
       void startSync(client).catch(() => {});
-    })().catch((e) => setError(String((e as Error)?.message ?? e)));
+      // The auth-death sentinel most likely fires HERE (first csFetch on a
+      // stale restored session) — route through surfaceError so it becomes the
+      // re-login modal even if the SDK delegate failed to attach.
+    })().catch(surfaceError);
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, surfaceError]);
 
   // Lazily load rooms the first time the Rooms tab is opened (deferred unit).
   useEffect(() => {
@@ -684,12 +767,12 @@ export function App() {
         );
         setActiveWidgetKey(key);
       } catch (e) {
-        setError(String((e as Error)?.message ?? e));
+        surfaceError(e);
       } finally {
         setOpening(null);
       }
     },
-    [client, sessionInfo, rooms, openWidgets],
+    [client, sessionInfo, rooms, openWidgets, surfaceError],
   );
 
   // Close one widget tab (its RoomWidget unmounts, which disposes the pump).
@@ -761,12 +844,12 @@ export function App() {
         if (w) await openWidget(target, w);
         setTab("rooms");
       } catch (e) {
-        setError(String((e as Error)?.message ?? e));
+        surfaceError(e);
       } finally {
         setQuickBusy(false);
       }
     },
-    [client, sessionInfo, openWidget],
+    [client, sessionInfo, openWidget, surfaceError],
   );
 
   // A pending deep-link widget is CONFIRMED by the user before anything runs:
@@ -930,6 +1013,42 @@ export function App() {
     );
   }
 
+  // Another tab is the active Marcade tab (see tabLock.ts) — running a second
+  // client here would race token refreshes and sign both tabs out.
+  if (tabLockState === "blocked") {
+    return (
+      <main className="mc-app">
+        <div className="mc-card mc-login" data-testid="tablock-blocked">
+          <h2>Marcade is open in another tab</h2>
+          <p className="mc-muted">
+            Only one tab can run Marcade at a time — a second one would sign the
+            other out mid-session. Close this tab, or take the session over here.
+          </p>
+          <button
+            type="button"
+            className="mc-btn"
+            data-testid="tablock-takeover"
+            disabled={takingOver}
+            onClick={() => {
+              if (takingOver) return;
+              setTakingOver(true);
+              // Entering "active" re-runs the restore effect; raise `restoring`
+              // FIRST so the interactive login card can't flash (and be clicked
+              // — a QR login mid-restore wipes stores under the live client)
+              // while restorePersistedSession is in flight.
+              if (hasPersistedSession()) setRestoring(true);
+              void stealTabLock(() => window.location.reload()).then((r) => {
+                if (r.state !== "blocked") setTabLockState("active");
+              });
+            }}
+          >
+            {takingOver ? "Taking over…" : "Use Marcade in this tab"}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="mc-app">
       <header className="mc-topbar">
@@ -989,6 +1108,46 @@ export function App() {
           )}
         </div>
       </header>
+
+      {authExpired && (
+        // Dead session (revoked/expired refresh token): a deliberate, explicit
+        // re-login prompt — the one thing the old "red error blob" flow never
+        // offered. No scrim-click dismiss: the session will not come back.
+        <div className="mc-modal-scrim">
+          <div
+            className="mc-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Session expired"
+            data-testid="session-expired"
+          >
+            <div className="mc-modal-head">
+              <h2 className="mc-modal-title">Session expired</h2>
+            </div>
+            <p className="mc-muted">
+              {authExpired.soft
+                ? "The server signed this device out. Please sign in again to continue."
+                : "Your sign-in is no longer valid — it may have expired after a long offline stretch, or been revoked. Please sign in again."}
+            </p>
+            <div className="mc-modal-actions">
+              <button
+                type="button"
+                className="mc-btn"
+                data-testid="session-expired-relogin"
+                onClick={() => {
+                  // Token snapshot is already cleared for the hard case; the
+                  // reload lands on the login card. The crypto store stays —
+                  // QR/SSO login wipe it themselves when they need to.
+                  clearPersistedSession();
+                  window.location.reload();
+                }}
+              >
+                Sign in again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeWidgetKey || opening ? (
         <section className="mc-widget-view" data-testid="widget-host">
