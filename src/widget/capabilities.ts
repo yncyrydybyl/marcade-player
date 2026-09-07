@@ -150,6 +150,18 @@ export function allCapabilityKeys(caps: WidgetCaps): Set<string> {
 }
 
 /**
+ * Capabilities granted WITHOUT asking the user. Only entries that give a widget
+ * no access to room data or account actions belong here. `requiresClient` is a
+ * pure embedding flag ("I want to run inside a client, not a standalone tab") —
+ * prompting for it is noise, and worse: widgets that request ONLY this flag
+ * (e.g. Hookshot's config UI) would hang in their own short handshake timeout
+ * while the consent dialog waits for a human (Hookshot allows 5s for `ready`).
+ */
+export const AUTO_APPROVED_KEYS: ReadonlySet<string> = new Set([
+  capabilityKey("flag", "requiresClient"),
+]);
+
+/**
  * Enforcement chokepoint: return a `WidgetCaps` containing only the entries the
  * user approved. Pure and synchronous — safe to call from the FFI's sync
  * `acquireCapabilities` callback. Read/send filters that survive are the SAME
