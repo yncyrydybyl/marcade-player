@@ -17,7 +17,8 @@ import type { Ffi, RoomInterface } from "../matrix/ffi";
 import { runWidgetPump } from "./driver";
 import { widgetOrigin } from "./origin";
 import { ConsentDialog } from "./ConsentDialog";
-import type { RequestedCapability } from "./capabilities";
+import { AUTO_APPROVED_KEYS, type RequestedCapability } from "./capabilities";
+import { isDebugEnabled, onDebugChanged } from "../ui/debug";
 
 const SANDBOX =
   "allow-forms allow-popups allow-popups-to-escape-sandbox " +
@@ -98,6 +99,14 @@ export function RoomWidget(props: {
   // True once the widget has sent ANY message — used for the "not responding" hint.
   const [alive, setAlive] = useState(false);
   const [stalled, setStalled] = useState(false);
+  // Debug mode (Settings toggle, live via window event): widget-parameter panel
+  // + a ring buffer of the last widget-api messages (diagnosing handshake
+  // failures like a widget's own ready-timeout needs the real timeline).
+  const [debugOn, setDebugOn] = useState(isDebugEnabled);
+  useEffect(() => onDebugChanged(setDebugOn), []);
+  const [traffic, setTraffic] = useState<readonly string[]>([]);
+  const debugRef = useRef(debugOn);
+  debugRef.current = debugOn;
 
   // Reset consent state when the widget identity changes.
   useEffect(() => {
@@ -126,15 +135,29 @@ export function RoomWidget(props: {
       mode: "strict",
       // undecided ⇒ deny all (undefined); decided ⇒ enforce the approved subset.
       approved: approved ?? undefined,
-      onCapabilitiesRequested: (req) => setRequested(req),
+      onCapabilitiesRequested: (req) => {
+        // Requests consisting ONLY of auto-approvable flags (e.g. Hookshot's
+        // lone `requiresClient`) are granted without a dialog: prompting for a
+        // no-data-access flag is noise, and the human latency can outlive the
+        // widget's own handshake timeout (Hookshot: 5s on `ready`).
+        if (req.length > 0 && req.every((r) => AUTO_APPROVED_KEYS.has(r.key))) {
+          decide(new Set(req.map((r) => r.key)));
+          return;
+        }
+        setRequested(req);
+      },
       onError: (message) => setPumpError(message),
       rtcTransports: () => rtcTransportsRef.current?.() ?? Promise.resolve([]),
       onTraffic: (dir, msg) => {
         if (dir === "in") setAlive(true);
-        if (!debug) return; // logging per postMessage is dev/debug-only (perf)
+        // Per-message work only in debug mode (?debug query or the Settings
+        // toggle) — stringifying every postMessage is too hot for normal runs.
+        if (!debug && !debugRef.current) return;
         const action = (msg as { action?: string })?.action ?? "";
+        const line = `${new Date().toISOString().slice(11, 23)} ${dir === "in" ? "→" : "←"} ${action} ${JSON.stringify(msg).slice(0, 180)}`;
         // eslint-disable-next-line no-console
         console.log(`[pump] ${dir} ${action}`, JSON.stringify(msg).slice(0, 200));
+        setTraffic((prev) => (prev.length >= 50 ? [...prev.slice(-49), line] : [...prev, line]));
       },
     });
     return dispose;
@@ -184,8 +207,58 @@ export function RoomWidget(props: {
       ? "The widget hasn’t responded yet. It may be blocked from embedding, offline — or it was denied permissions."
       : "";
 
+  // Debug panel: every parameter this view knows about the widget, plus the
+  // live widget-api message log. Read-only; secrets never appear here (the
+  // resolved URL carries ids, not tokens).
+  const debugPanel = debugOn ? (
+    <details className="mc-widget-debug" data-testid="widget-debug" open>
+      <summary>Widget debug — {props.widgetId}</summary>
+      <dl className="mc-widget-debug-grid">
+        <dt>widgetId</dt>
+        <dd>
+          <code>{props.widgetId}</code>
+        </dd>
+        <dt>origin</dt>
+        <dd>
+          <code>{origin || "(none)"}</code>
+        </dd>
+        <dt>resolved URL</dt>
+        <dd>
+          <code>{props.resolvedUrl}</code>
+        </dd>
+        <dt>waitForIframeLoad</dt>
+        <dd>
+          <code>{String(props.initAfterContentLoad ?? true)}</code>
+        </dd>
+        <dt>consent phase</dt>
+        <dd>
+          <code>{phase}</code>
+        </dd>
+        <dt>approved</dt>
+        <dd>
+          <code>{approved === null ? "(undecided)" : approved.size === 0 ? "(deny all)" : [...approved].join(", ")}</code>
+        </dd>
+        <dt>requested</dt>
+        <dd>
+          <code>{requested === null ? "(none yet)" : requested.map((r) => r.key).join(", ") || "(empty)"}</code>
+        </dd>
+        <dt>widget state</dt>
+        <dd>
+          <code>
+            {alive ? "alive (has messaged)" : stalled ? "STALLED (never messaged)" : "waiting for first message"}
+            {pumpError ? ` — pump error: ${pumpError}` : ""}
+          </code>
+        </dd>
+      </dl>
+      <pre className="mc-widget-debug-log" data-testid="widget-debug-log">
+        {traffic.length ? traffic.join("\n") : "(no widget-api messages yet — messages are only captured while debug mode is on)"}
+      </pre>
+    </details>
+  ) : null;
+
   return (
     <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", width: "100%" }}>
+      {debugPanel}
       {banner && (
         <div className="mc-widget-banner" role="alert">
           <span style={{ flex: 1 }}>{banner}</span>

@@ -4,6 +4,7 @@
  * network except sign-out (delegated to the caller).
  */
 import { useState } from "react";
+import { isDebugEnabled, setDebugEnabled } from "./debug";
 
 /** Theme preference, persisted locally. Marcade defaults to dark. */
 const THEME_KEY = "marcade.theme.v1";
@@ -54,6 +55,7 @@ export function SettingsDialog(props: {
 }) {
   const [theme, setTheme] = useState<ThemePref>(() => loadThemePref());
   const [consentMsg, setConsentMsg] = useState("");
+  const [debug, setDebug] = useState(isDebugEnabled);
 
   const changeTheme = (pref: ThemePref) => {
     setTheme(pref);
@@ -144,6 +146,37 @@ export function SettingsDialog(props: {
             >
               Verify with recovery key
             </button>
+          </section>
+
+          <section className="mc-settings-group">
+            <h4>Debug</h4>
+            <p className="mc-tab-sub">
+              Shows widget parameters and the live widget-api message log in the widget view.
+            </p>
+            <div className="mc-seg">
+              <button
+                type="button"
+                className={`mc-seg-btn ${!debug ? "is-on" : ""}`}
+                data-testid="debug-off"
+                onClick={() => {
+                  setDebug(false);
+                  setDebugEnabled(false);
+                }}
+              >
+                Off
+              </button>
+              <button
+                type="button"
+                className={`mc-seg-btn ${debug ? "is-on" : ""}`}
+                data-testid="debug-on"
+                onClick={() => {
+                  setDebug(true);
+                  setDebugEnabled(true);
+                }}
+              >
+                On
+              </button>
+            </div>
           </section>
 
           <section className="mc-settings-group">
