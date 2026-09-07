@@ -2,13 +2,17 @@
  * "My Rooms" tab — the signed-in user's rooms, with rooms that already contain a
  * widget surfaced first. Each widget can be opened (rendered through the driver).
  *
- * Large accounts (thousands of rooms): the list is searchable and rendered with
- * a cap ("Show more") so the DOM stays small, and the initial scan shows an
- * honest waiting state (elapsed time + what the server is doing).
+ * Large accounts (thousands of rooms): the list is searchable, sortable (choice
+ * persisted locally) and paginated ("Show more" appends a page; the DOM stays
+ * small), and the initial scan shows an honest waiting state (elapsed time +
+ * what the server is doing).
  */
 import { memo, useEffect, useMemo, useState } from "react";
 import type { RoomSummary } from "../matrix/api";
 import type { DiscoveredWidget } from "../widget/discovery";
+import { widgetIconSources } from "../widget/icon";
+import { WidgetIcon } from "../ui/WidgetIcon";
+import { HOMESERVER } from "../config";
 
 interface Props {
   rooms: RoomSummary[];
@@ -21,8 +25,28 @@ interface Props {
   onOpen: (roomId: string, widget: DiscoveredWidget) => void;
 }
 
-/** How many "other rooms" render initially; "Show more" adds another page. */
-const PAGE = 100;
+/** How many rooms render initially; each "Show more" appends another page. */
+const PAGE = 50;
+
+/** Sort options for the list; the user's choice is persisted locally. */
+type RoomsSort = "name" | "widgets";
+const SORT_KEY = "marcade.rooms.sort.v1";
+
+function loadSortPref(): RoomsSort {
+  try {
+    return localStorage.getItem(SORT_KEY) === "widgets" ? "widgets" : "name";
+  } catch {
+    return "name";
+  }
+}
+
+function saveSortPref(sort: RoomsSort): void {
+  try {
+    localStorage.setItem(SORT_KEY, sort);
+  } catch {
+    /* not persisted — still applied for this session */
+  }
+}
 
 function monogram(name: string): string {
   return (name.trim()[0] ?? "?").toUpperCase();
@@ -52,7 +76,8 @@ const RoomRow = memo(function RoomRow({
                 onClick={() => onOpen(room.id, w)}
                 title={`Open ${w.name ?? w.widgetId}`}
               >
-                🧩 {w.name ?? w.widgetId} ↗
+                <WidgetIcon sources={widgetIconSources(w, HOMESERVER)} size={16} />
+                {w.name ?? w.widgetId} ↗
               </button>
             ))}
           </div>
@@ -80,10 +105,14 @@ function useElapsed(active: boolean): number {
 
 export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onOpen }: Props) {
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<RoomsSort>(() => loadSortPref());
   const [limit, setLimit] = useState(PAGE);
   const elapsed = useElapsed(loading);
 
-  // Filter + split, memoized — this runs over thousands of rooms.
+  // Filter + sort + split, memoized — this runs over thousands of rooms. The
+  // widgets-first grouping stays regardless of sort; the chosen sort orders
+  // WITHIN each group ("widgets" only meaningfully reorders the first group —
+  // everything in "rest" has zero — so it tie-breaks by name).
   const { withWidgets, rest } = useMemo(() => {
     const q = query.trim().toLowerCase();
     const match = (r: RoomSummary) =>
@@ -94,10 +123,23 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onO
       if (!match(r)) continue;
       (r.widgets.length > 0 ? withWidgets : rest).push(r);
     }
+    const byName = (a: RoomSummary, b: RoomSummary) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    const cmp =
+      sort === "widgets"
+        ? (a: RoomSummary, b: RoomSummary) => b.widgets.length - a.widgets.length || byName(a, b)
+        : byName;
+    withWidgets.sort(cmp);
+    rest.sort(cmp);
     return { withWidgets, rest };
-  }, [rooms, query]);
+  }, [rooms, query, sort]);
 
-  const shownRest = rest.slice(0, limit);
+  // One page budget across both groups: widget rooms fill it first, the rest
+  // gets what remains. "Show more" appends (never page numbers).
+  const matchTotal = withWidgets.length + rest.length;
+  const shownWith = withWidgets.slice(0, limit);
+  const shownRest = rest.slice(0, Math.max(0, limit - shownWith.length));
+  const shownCount = shownWith.length + shownRest.length;
 
   // Subtitle doubles as a live status: the total is known up front (from
   // /joined_rooms), so we can show the count immediately and a "X of N" progress
@@ -124,17 +166,34 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onO
       </div>
 
       {rooms.length > 0 && (
-        <input
-          className="mc-input mc-room-search"
-          type="search"
-          placeholder={`Search ${rooms.length.toLocaleString()} rooms…`}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setLimit(PAGE);
-          }}
-          data-testid="rooms-search"
-        />
+        <div className="mc-rooms-toolbar">
+          <input
+            className="mc-input mc-room-search"
+            type="search"
+            placeholder={`Search ${rooms.length.toLocaleString()} rooms…`}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setLimit(PAGE);
+            }}
+            data-testid="rooms-search"
+          />
+          <select
+            className="mc-input mc-rooms-sort"
+            aria-label="Sort rooms"
+            value={sort}
+            onChange={(e) => {
+              const s = e.target.value === "widgets" ? "widgets" : "name";
+              setSort(s);
+              saveSortPref(s);
+              setLimit(PAGE);
+            }}
+            data-testid="rooms-sort"
+          >
+            <option value="name">Name A–Z</option>
+            <option value="widgets">Most widgets</option>
+          </select>
+        </div>
       )}
 
       {loading && rooms.length === 0 && (
@@ -156,15 +215,15 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onO
       {!loading && rooms.length === 0 && (
         <p className="mc-muted">No rooms yet. Add a widget from the Apps tab to create one.</p>
       )}
-      {!loading && rooms.length > 0 && withWidgets.length === 0 && rest.length === 0 && (
+      {!loading && rooms.length > 0 && matchTotal === 0 && (
         <p className="mc-muted">No rooms match “{query}”.</p>
       )}
 
-      {withWidgets.length > 0 && (
+      {shownWith.length > 0 && (
         <>
           <h3 className="mc-group">With widgets</h3>
           <ul className="mc-list">
-            {withWidgets.map((r) => (
+            {shownWith.map((r) => (
               <RoomRow key={r.id} room={r} onOpen={onOpen} />
             ))}
           </ul>
@@ -179,17 +238,23 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onO
               <RoomRow key={r.id} room={r} onOpen={onOpen} />
             ))}
           </ul>
-          {rest.length > limit && (
-            <button
-              type="button"
-              className="mc-btn mc-btn-ghost mc-showmore"
-              onClick={() => setLimit((l) => l + 2 * PAGE)}
-              data-testid="rooms-more"
-            >
-              Show more ({(rest.length - limit).toLocaleString()} remaining)
-            </button>
-          )}
         </>
+      )}
+
+      {matchTotal > 0 && (
+        <p className="mc-rooms-count" data-testid="rooms-count">
+          {shownCount.toLocaleString()} of {matchTotal.toLocaleString()} rooms
+        </p>
+      )}
+      {shownCount < matchTotal && (
+        <button
+          type="button"
+          className="mc-btn mc-btn-ghost mc-showmore"
+          onClick={() => setLimit((l) => l + PAGE)}
+          data-testid="rooms-more"
+        >
+          Show more ({(matchTotal - shownCount).toLocaleString()} remaining)
+        </button>
       )}
     </div>
   );
