@@ -45,6 +45,10 @@ import type { DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
 import { widgetUrlProblem } from "./widget/urlcheck";
 import { RoomsTab } from "./tabs/RoomsTab";
+// Stale-while-revalidate room list: the last scan is cached locally per user.
+import { clearRoomsCache, createThrottledRoomsSaver, loadRoomsCache } from "./tabs/roomsCache";
+import { widgetIconSources } from "./widget/icon";
+import { WidgetIcon } from "./ui/WidgetIcon";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
 import { HOMESERVER } from "./config";
@@ -137,6 +141,8 @@ interface OpenWidgetState {
   rawUrl: string;
   /** Display label for the tab (room name, falling back to the room id). */
   name: string;
+  /** mxc:// icon from the widget event (data.avatar_url), for the tab strip. */
+  avatarUrl?: string;
   initAfterContentLoad: boolean;
 }
 
@@ -448,8 +454,10 @@ export function App() {
       // account makes `activate(.., Some(account))` fail with MismatchedAccount
       // (surfaced as the opaque HumanQrLoginError.Unknown). See wipeMatrixStores.
       await wipeMatrixStores();
-      // Replacing any previous identity — drop its persisted session too.
+      // Replacing any previous identity — drop its persisted session too, and
+      // its cached room list (must never be shown to the next account).
       clearPersistedSession();
+      clearRoomsCache();
       c = await buildClient(HOMESERVER);
       await startQrLogin(
         c,
@@ -618,6 +626,8 @@ export function App() {
     }
     clearPersistedSession();
     clearRecoveryDismissed();
+    // The cached room list is account data — it must not survive a sign-out.
+    clearRoomsCache();
     requestWipeOnBoot();
     window.location.reload();
   }, [client]);
@@ -628,6 +638,11 @@ export function App() {
   // opened. One filtered `/sync` gets every room's name + widgets at once; on a
   // server that rejects the filter we fall back to the per-room scan.
   const roomsLoadStarted = useRef(false);
+  // True while the list on screen is the persisted cache of a previous scan
+  // (stale-while-revalidate): partial progress from the running scan must not
+  // REPLACE it (a full cached list shrinking to 5 streamed rooms reads as data
+  // loss) — only the completed result does.
+  const roomsFromCache = useRef(false);
   // Abortable: a re-run (or unmount) cancels the previous multi-minute scan so
   // it can't keep hammering the server or setState after teardown.
   const roomsAbort = useRef<AbortController | null>(null);
@@ -639,20 +654,29 @@ export function App() {
     roomsAbort.current = ac;
     setRoomsLoading(true);
     setRoomsProgress({ total: 0, loaded: 0 });
+    // Persist what the scan has so far (throttled) so even an interrupted scan
+    // leaves the next boot something to show; the completed list writes forced.
+    const saveCache = createThrottledRoomsSaver(sessionInfo.userId);
     const onProgress = (p: { total: number; loaded: number; rooms: RoomSummary[] }) => {
       if (ac.signal.aborted) return;
-      setRooms(p.rooms);
+      if (!roomsFromCache.current) setRooms(p.rooms);
       setRoomsProgress({ total: p.total, loaded: p.loaded });
+      if (p.rooms.length > 0) saveCache(p.rooms);
     };
     try {
+      let fresh: RoomSummary[];
       try {
-        const viaSync = await listRoomsViaSync(sessionInfo, onProgress, ac.signal);
-        if (!ac.signal.aborted) setRooms(viaSync);
+        fresh = await listRoomsViaSync(sessionInfo, onProgress, ac.signal);
       } catch (e) {
         if (ac.signal.aborted) return;
         // Filtered /sync unsupported/failed — fall back to the per-room scan.
         console.debug("[rooms] sync scan failed, falling back:", e);
-        await listRooms(sessionInfo, onProgress, ac.signal);
+        fresh = await listRooms(sessionInfo, onProgress, ac.signal);
+      }
+      if (!ac.signal.aborted) {
+        roomsFromCache.current = false; // the fresh scan supersedes the cache
+        setRooms(fresh);
+        saveCache(fresh, true);
       }
     } catch (e) {
       if (!ac.signal.aborted) surfaceError(e);
@@ -690,6 +714,21 @@ export function App() {
       cancelled = true;
     };
   }, [client, surfaceError]);
+
+  // Stale-while-revalidate: as soon as the session's userId is known, show the
+  // previous scan's cached room list (same user ONLY — loadRoomsCache clears a
+  // mismatched cache itself) while the real scan runs/awaits the Rooms tab.
+  // Never overwrites rooms that a scan already delivered.
+  useEffect(() => {
+    // roomsLoadStarted also covers "a scan already put live data on screen".
+    if (!sessionInfo || roomsLoadStarted.current) return;
+    const cached = loadRoomsCache(sessionInfo.userId);
+    if (cached && cached.length > 0) {
+      roomsFromCache.current = true;
+      setRooms(cached);
+      setRoomsProgress({ total: cached.length, loaded: cached.length });
+    }
+  }, [sessionInfo]);
 
   // Lazily load rooms the first time the Rooms tab is opened (deferred unit).
   useEffect(() => {
@@ -761,6 +800,7 @@ export function App() {
                   url,
                   rawUrl: w.rawUrl,
                   name,
+                  avatarUrl: w.avatarUrl,
                   initAfterContentLoad: w.waitForIframeLoad,
                 },
               ],
@@ -1171,6 +1211,8 @@ export function App() {
                     title={o.roomId}
                     onClick={() => setActiveWidgetKey(o.key)}
                   >
+                    {/* Widget icon: avatar → origin favicon → glyph (never breaks layout). */}
+                    <WidgetIcon sources={widgetIconSources(o, HOMESERVER)} size={16} />
                     {o.name}
                   </button>
                   <button
@@ -1282,45 +1324,51 @@ export function App() {
         )}
 
         {pendingWidget && client && sessionInfo && (
-          <div
-            className="mc-card"
-            data-testid="deeplink-confirm"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.75rem",
-              flexWrap: "wrap",
-              marginBottom: "1rem",
-            }}
-          >
-            <span style={{ flex: 1, minWidth: "12rem" }}>
-              This link wants to load the widget{" "}
-              <strong>{safeOrigin(pendingWidget.url)}</strong>{" "}
-              {pendingWidget.roomId ? (
-                <>
-                  into room <code>{pendingWidget.roomId}</code>
-                </>
-              ) : (
-                "into a new room"
-              )}
-              .
-            </span>
-            <button
-              type="button"
-              className="mc-btn mc-btn-primary"
-              data-testid="deeplink-load"
-              onClick={confirmPendingWidget}
+          // A consent prompt, so it renders as a viewport-fixed modal (the old
+          // in-flow card scrolled with the document and could sit off-screen on
+          // long pages). No scrim-click dismiss: the decision stays explicit.
+          <div className="mc-modal-scrim">
+            <div
+              className="mc-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Load widget from link"
+              data-testid="deeplink-confirm"
             >
-              Load widget
-            </button>
-            <button
-              type="button"
-              className="mc-btn mc-btn-secondary"
-              data-testid="deeplink-dismiss"
-              onClick={() => setPendingWidget(null)}
-            >
-              Dismiss
-            </button>
+              <div className="mc-modal-head">
+                <h2 className="mc-modal-title">Load this widget?</h2>
+              </div>
+              <p className="mc-muted">
+                This link wants to load the widget{" "}
+                <strong>{safeOrigin(pendingWidget.url)}</strong>{" "}
+                {pendingWidget.roomId ? (
+                  <>
+                    into room <code>{pendingWidget.roomId}</code>
+                  </>
+                ) : (
+                  "into a new room"
+                )}
+                .
+              </p>
+              <div className="mc-modal-actions">
+                <button
+                  type="button"
+                  className="mc-btn mc-btn-secondary"
+                  data-testid="deeplink-dismiss"
+                  onClick={() => setPendingWidget(null)}
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  className="mc-btn mc-btn-primary mc-btn-inline"
+                  data-testid="deeplink-load"
+                  onClick={confirmPendingWidget}
+                >
+                  Load widget
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
