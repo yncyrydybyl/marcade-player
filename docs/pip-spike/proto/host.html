@@ -1,0 +1,99 @@
+<!doctype html><html><head><meta charset="utf-8"><title>host</title>
+<style>body{font:12px monospace;background:#fff;margin:8px} iframe{width:380px;height:200px;border:2px solid #c33} #log{white-space:pre-wrap;background:#f4f4f4;padding:4px;max-height:60vh;overflow:auto} button{margin:2px}</style>
+</head><body>
+<div>HOST origin=<span id="o"></span> docPiP=<span id="hasPip"></span></div>
+<div>
+<button id="btnA">A: move iframe into PiP</button>
+<button id="btnB">B: create fresh iframe in PiP</button>
+<button id="btnC">C: moveBefore into PiP</button>
+<button id="btnE">E: open empty PiP (env only)</button>
+<button id="btnClose">close PiP</button>
+<button id="btnBack">move iframe back to host</button>
+<button id="btnProbe">probe widget</button>
+<button id="btnPing">ping widget</button>
+</div>
+<div id="frameHolder"></div>
+<div id="log"></div>
+<script>
+const SANDBOX = "allow-forms allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-presentation allow-downloads";
+const ALLOW = "camera; microphone; display-capture; clipboard-write; picture-in-picture";
+const WIDGET = "http://localhost:8782/widget.html";
+window.__log = [];   // structured log for playwright to read
+window.__events = { hostMsg: [], pipMsg: [], loads: 0, pipEvents: [] };
+function log(tag, obj) { const e = { t: Date.now(), tag, obj }; window.__log.push(e); const s = tag + ' ' + (obj===undefined?'':JSON.stringify(obj)); document.getElementById('log').textContent += s + '\n'; console.log('[host]', s); }
+document.getElementById('o').textContent = location.origin;
+document.getElementById('hasPip').textContent = ('documentPictureInPicture' in window);
+log('init', { origin: location.origin, hasDocPip: 'documentPictureInPicture' in window, ua: navigator.userAgent, moveBefore: typeof Element.prototype.moveBefore });
+
+let iframe = null, pipWin = null, pingN = 0;
+function makeIframe(doc) {
+  const f = doc.createElement('iframe');
+  f.setAttribute('sandbox', SANDBOX); f.setAttribute('allow', ALLOW); f.src = WIDGET;
+  f.addEventListener('load', () => { window.__events.loads++; log('iframe load event', { loads: window.__events.loads, inDoc: f.ownerDocument === document ? 'host' : 'pip', connected: f.isConnected }); });
+  return f;
+}
+iframe = makeIframe(document);
+document.getElementById('frameHolder').appendChild(iframe);
+
+// host window listener
+window.addEventListener('message', (ev) => {
+  const m = ev.data; if (!m || m.from !== 'widget') return;
+  const rec = { type: m.type, inst: m.inst, origin: ev.origin, srcIsIframeCW: !!(iframe && ev.source === iframe.contentWindow), data: m.data };
+  window.__events.hostMsg.push(rec);
+  if (m.type !== 'hb') log('HOST-WINDOW got', rec); else { window.__events.lastHbHost = { t: Date.now(), inst: m.inst }; }
+});
+
+async function openPip() {
+  if (!('documentPictureInPicture' in window)) { log('ERROR no documentPictureInPicture'); return null; }
+  try {
+    pipWin = await documentPictureInPicture.requestWindow({ width: 400, height: 300 });
+  } catch (e) { log('requestWindow ERR', { name: e.name, msg: e.message }); return null; }
+  log('pip opened', { href: pipWin.location.href, origin: pipWin.origin, opener: pipWin.opener === window, pipIsTopOfItself: pipWin.top === pipWin, innerW: pipWin.innerWidth, innerH: pipWin.innerHeight });
+  pipWin.document.body.style.cssText = 'margin:0;background:#eef';
+  pipWin.document.body.innerHTML = '<div id="t" style="font:11px monospace">PIP</div>';
+  pipWin.addEventListener('message', (ev) => {
+    const m = ev.data; if (!m || m.from !== 'widget') return;
+    const rec = { type: m.type, inst: m.inst, origin: ev.origin, srcIsIframeCW: !!(iframe && ev.source === iframe.contentWindow), data: m.data };
+    window.__events.pipMsg.push(rec);
+    if (m.type !== 'hb') log('PIP-WINDOW got', rec); else { window.__events.lastHbPip = { t: Date.now(), inst: m.inst }; }
+  });
+  pipWin.addEventListener('pagehide', (e) => { window.__events.pipEvents.push('pagehide'); log('pipWin pagehide', { persisted: e.persisted }); });
+  pipWin.addEventListener('unload', () => { window.__events.pipEvents.push('unload'); log('pipWin unload'); });
+  pipWin.addEventListener('resize', () => { log('pipWin resize', { w: pipWin.innerWidth, h: pipWin.innerHeight }); });
+  documentPictureInPicture.addEventListener('enter', (e) => log('documentPictureInPicture enter event'));
+  return pipWin;
+}
+
+document.getElementById('btnA').onclick = async () => {
+  const w = await openPip(); if (!w) return;
+  const before = window.__events.loads;
+  log('A: moving iframe via appendChild; loads before', before);
+  try {
+    w.document.body.appendChild(iframe);
+    log('A: appendChild ok', { connected: iframe.isConnected, ownerIsPip: iframe.ownerDocument === w.document, cwNull: iframe.contentWindow === null });
+  } catch (e) { log('A: appendChild ERR', { name: e.name, msg: e.message }); }
+  setTimeout(() => log('A: after 1500ms', { loads: window.__events.loads, loadsDelta: window.__events.loads - before, hostMsgCount: window.__events.hostMsg.length, pipMsgCount: window.__events.pipMsg.length, lastHbHost: window.__events.lastHbHost, lastHbPip: window.__events.lastHbPip }), 1500);
+};
+document.getElementById('btnB').onclick = async () => {
+  const w = await openPip(); if (!w) return;
+  try { if (iframe) iframe.remove(); } catch(e){}
+  iframe = makeIframe(w.document);
+  w.document.body.appendChild(iframe);
+  log('B: fresh iframe created in pip doc', { ownerIsPip: iframe.ownerDocument === w.document });
+};
+document.getElementById('btnC').onclick = async () => {
+  const w = await openPip(); if (!w) return;
+  try {
+    w.document.body.moveBefore(iframe, null);
+    log('C: moveBefore ok', { connected: iframe.isConnected, ownerIsPip: iframe.ownerDocument === w.document });
+  } catch (e) { log('C: moveBefore ERR', { name: e.name, msg: e.message, code: e.code }); }
+  // also try Node.prototype.moveBefore invoked within same document (sanity)
+  try { const d = document.createElement('div'); document.body.appendChild(d); d.moveBefore(iframe, null); log('C2: same-doc moveBefore of iframe OK', { loads: window.__events.loads }); setTimeout(()=>log('C2 after 1000ms loads', window.__events.loads), 1000); } catch (e) { log('C2: same-doc moveBefore ERR', { name: e.name, msg: e.message }); }
+};
+document.getElementById('btnE').onclick = async () => { await openPip(); };
+document.getElementById('btnClose').onclick = () => { if (pipWin) { pipWin.close(); log('pipWin.close() called'); } };
+document.getElementById('btnBack').onclick = () => { const before = window.__events.loads; document.getElementById('frameHolder').appendChild(iframe); log('moved iframe back to host', { connected: iframe.isConnected }); setTimeout(()=>log('back: loads delta', window.__events.loads - before), 1500); };
+document.getElementById('btnProbe').onclick = () => { try { iframe.contentWindow.postMessage({ to: 'widget', type: 'probe' }, '*'); log('sent probe via iframe.contentWindow'); } catch (e) { log('probe send ERR', { name: e.name, msg: e.message }); } };
+document.getElementById('btnPing').onclick = () => { try { iframe.contentWindow.postMessage({ to: 'widget', type: 'ping', n: ++pingN }, '*'); log('sent ping ' + pingN); } catch (e) { log('ping send ERR', { name: e.name, msg: e.message }); } };
+window.addEventListener('pagehide', () => console.log('[host] pagehide'));
+</script></body></html>
