@@ -468,16 +468,28 @@ body {
   color: var(--accent); background: var(--accent-soft);
   border: 1px solid var(--frame-border); border-radius: 999px; padding: 0.25rem 0.7rem;
   transition: background 0.15s ease, color 0.15s ease;
+  display: inline-flex; align-items: center; gap: 0.35rem; /* icon + label */
 }
 .mc-chip:hover { background: var(--accent); color: #fff; }
 
-/* App grid */
+/* Widget icon (chips + tab strip): fixed footprint so a broken/blocked image
+   (MSC3916 auth, missing favicon) never shifts layout — WidgetIcon.tsx walks
+   avatar → favicon → glyph via onerror. */
+.mc-wicon { flex: none; width: 16px; height: 16px; border-radius: 4px; object-fit: cover; }
+.mc-wicon-glyph { display: inline-grid; place-items: center; line-height: 1; border-radius: 0; }
+
+/* App grid.
+   The catalog cards are scoped under .mc-grid: a bare `.mc-app` selector also
+   matched the app SHELL (<main class="mc-app">), painting the whole page like a
+   card — and, worse, its :hover `transform` turned <main> into a containing
+   block for every position:fixed descendant, re-rooting the modals/dialogs to
+   the (scrollable) document instead of the viewport. */
 .mc-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 0.7rem;
 }
-.mc-app {
+.mc-grid .mc-app {
   text-align: left;
   cursor: pointer;
   font: inherit;
@@ -491,9 +503,9 @@ body {
   border-radius: var(--radius);
   transition: border-color 0.15s ease, transform 0.05s ease, background 0.15s ease;
 }
-.mc-app:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 40%, var(--card)); }
-.mc-app:active:not(:disabled) { transform: translateY(1px); }
-.mc-app:disabled { opacity: 0.55; cursor: default; }
+.mc-grid .mc-app:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 40%, var(--card)); }
+.mc-grid .mc-app:active:not(:disabled) { transform: translateY(1px); }
+.mc-grid .mc-app:disabled { opacity: 0.55; cursor: default; }
 .mc-app-emoji { font-size: 1.6rem; line-height: 1; }
 .mc-app-name { font-weight: 700; }
 .mc-app-tag { font-size: 0.82rem; color: var(--text-muted); line-height: 1.35; flex: 1; }
@@ -549,6 +561,14 @@ body {
   background: var(--card); border: 1px solid var(--card-border);
   border-radius: 16px; box-shadow: var(--shadow);
   padding: 1.25rem;
+  /* Never taller than the viewport (short windows ~400px): cap the height and
+     scroll INSIDE — the fixed scrim means the page can't scroll to reveal an
+     overflowing modal, so without this the head/actions get clipped off-screen.
+     Flex column so a dedicated body (.mc-help-body/.mc-settings-body) becomes
+     the scroll region while head + actions stay pinned. */
+  display: flex; flex-direction: column;
+  max-height: min(90vh, calc(100dvh - 2rem));
+  overflow-y: auto; /* fallback scroll for modals without a body wrapper */
 }
 .mc-modal-head { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.4rem; }
 .mc-modal-title { margin: 0; font-size: 1.1rem; }
@@ -558,8 +578,282 @@ body {
 .mc-wish { max-width: 560px; }
 .mc-widget-host { margin-top: 1.5rem; border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; }
 
+/* Focused widget: the widget is the primary surface, filling the viewport below
+   the topbar; the room list / forms are only shown when no widget is open. */
+.mc-widget-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+}
+.mc-widget-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem clamp(0.8rem, 3vw, 1.5rem);
+  border-bottom: 1px solid var(--card-border);
+  background: var(--frame);
+}
+/* Light theme: opt-in via Settings (<html data-theme="light">). Mirrors the
+   light palette from the top of this file, overriding the forced-dark block. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --bg-accent: radial-gradient(1200px 600px at 50% -10%, #e9edff 0%, #f4f5f7 55%);
+  --card: #ffffff;
+  --card-border: #e6e8ee;
+  --text: #1b1d23;
+  --text-muted: #6b7280;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef0ff;
+  --frame: #f7f8fb;
+  --frame-border: #e6e8ee;
+  --ok: #0f9d58;
+  --err: #d93025;
+  --err-soft: #fdecea;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 28px rgba(16, 24, 40, 0.08);
+}
+
+/* Topbar icon buttons (help / settings) */
+.mc-iconbtn {
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--frame-border);
+  background: var(--frame);
+  color: var(--text-muted);
+}
+.mc-iconbtn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Widget tab strip (several rooms/widgets open at once) */
+.mc-wtabs {
+  display: flex;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow-x: auto;
+  flex: 1;
+  padding: 0.1rem 0;
+}
+.mc-wtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  border: 1px solid var(--frame-border);
+  background: var(--frame);
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.mc-wtab.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.mc-wtab-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.3rem 0.2rem 0.3rem 0.6rem;
+  cursor: pointer;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex; align-items: center; gap: 0.35rem; /* icon + label */
+  white-space: nowrap;
+}
+.mc-wtab-x {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.95rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.15rem;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.mc-wtab-x:hover { color: var(--err); }
+
+/* Focused-widget helpers */
+.mc-widget-slot { flex: 1; min-height: 0; display: flex; }
+.mc-widget-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+  color: var(--err);
+  background: var(--err-soft);
+  border-bottom: 1px solid var(--card-border);
+}
+
+/* Widget debug panel (Settings → Debug): parameters + widget-api message log. */
+.mc-widget-debug {
+  flex: none;
+  font-size: 0.78rem;
+  border-bottom: 1px solid var(--card-border);
+  background: var(--card);
+  padding: 0.35rem 0.8rem;
+}
+.mc-widget-debug > summary { cursor: pointer; font-weight: 600; padding: 0.15rem 0; }
+.mc-widget-debug-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 0.8rem;
+  margin: 0.4rem 0;
+}
+.mc-widget-debug-grid dt { opacity: 0.65; }
+.mc-widget-debug-grid dd { margin: 0; overflow-wrap: anywhere; }
+.mc-widget-debug-log {
+  margin: 0.3rem 0 0.4rem;
+  max-height: 180px;
+  overflow: auto;
+  padding: 0.4rem 0.6rem;
+  background: var(--bg);
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Waiting / progress states */
+.mc-spinner {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--frame-border);
+  border-top-color: var(--accent);
+  animation: mc-spin 0.8s linear infinite;
+}
+@keyframes mc-spin { to { transform: rotate(360deg); } }
+.mc-opening,
+.mc-waiting {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1.2rem;
+  margin: 1rem;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.mc-opening { flex: 1; align-self: flex-start; width: calc(100% - 2rem); }
+.mc-opening-title { font-weight: 600; }
+.mc-opening-phase { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.15rem; }
+
+/* Return-to-widgets strip on the main view */
+.mc-widgets-return {
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  width: 100%;
+  text-align: left;
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mc-widgets-return:hover { background: var(--accent); color: #fff; }
+
+/* Rooms tab: search + sort toolbar, paging */
+.mc-rooms-toolbar { display: flex; gap: 0.6rem; margin-bottom: 0.9rem; }
+.mc-room-search { flex: 1; min-width: 0; }
+.mc-rooms-sort { flex: none; }
+.mc-rooms-count { margin: 0.8rem 0 0; text-align: center; font-size: 0.8rem; color: var(--text-muted); }
+.mc-showmore { width: 100%; margin-top: 0.7rem; }
+@media (max-width: 480px) { .mc-rooms-toolbar { flex-wrap: wrap; } .mc-room-search { flex-basis: 100%; } }
+
+/* Help + settings dialogs */
+.mc-modal-wide { max-width: 620px; }
+.mc-help-body { overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 0.9rem; }
+.mc-help-body h4 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+.mc-help-body p { margin: 0; font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; }
+.mc-help-body code { background: var(--frame); padding: 0.05rem 0.3rem; border-radius: 5px; }
+.mc-settings-body { overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 1.1rem; }
+.mc-settings-group h4 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.mc-kv { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0; font-size: 0.88rem; }
+.mc-kv dt { color: var(--text-muted); }
+.mc-kv dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+
+/* Apps grid polish: equal-height cards, clamped taglines, hover lift.
+   Scoped under .mc-grid — see the note at the App grid block: a bare .mc-app
+   also styled the shell <main> and its hover transform re-rooted fixed dialogs. */
+.mc-grid .mc-app { display: flex; flex-direction: column; gap: 0.35rem; height: 100%; }
+.mc-app-tag {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.4em;
+}
+.mc-app-meta { margin-top: auto; }
+.mc-grid .mc-app:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow); }
+
+.mc-widget-room { display: flex; flex-direction: column; gap: 0.05rem; min-width: 0; }
+.mc-widget-title { font-weight: 600; font-size: 1.02rem; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-widget-link {
+  font-size: 0.78rem;
+  color: var(--muted, #8b8b9a);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-widget-link:hover { color: var(--accent); text-decoration: underline; }
+.mc-widget-err { margin-left: auto; color: var(--danger, #e5484d); font-size: 0.85rem; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-widget-frame { flex: 1; min-height: 0; display: flex; }
+
 @media (max-width: 620px) {
   .mc-topbar { flex-wrap: wrap; }
   .mc-tabs { order: 3; width: 100%; margin: 0.2rem 0 0; }
   .mc-topbar-right { margin-left: auto; }
+}
+
+/* Login card: homeserver picker */
+.mc-hs-row {
+  display: block;
+  margin: 0 0 0.9rem;
+}
+.mc-hs-row .mc-block-label {
+  margin-bottom: 0.35rem;
+}
+.mc-hs-input {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem 0.8rem;
+  color: var(--text);
+  background: var(--card);
+  border: 2px solid var(--card-border);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.mc-hs-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.mc-hs-input:disabled {
+  opacity: 0.6;
+}
+.mc-hs-status {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--muted, #9aa0b4);
+  word-break: break-all;
+}
+.mc-hs-status-error {
+  color: var(--danger, #f26d78);
 }

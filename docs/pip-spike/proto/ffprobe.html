@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>ffprobe</title><pre id="o"></pre>
+<script>
+(async () => {
+  const r = { p: new URLSearchParams(location.search).get("p"), ua: navigator.userAgent, docPip: 'documentPictureInPicture' in window, docPipType: typeof window.documentPictureInPicture,
+    videoRequestPip: typeof HTMLVideoElement.prototype.requestPictureInPicture, pictureInPictureEnabled: document.pictureInPictureEnabled,
+    moveBefore: typeof Element.prototype.moveBefore, pipPermPolicy: (document.featurePolicy||document.permissionsPolicy) ? 'has-policy-api' : 'no-policy-api' };
+  if (window.documentPictureInPicture) { try { const w = await documentPictureInPicture.requestWindow({width:300,height:200}); r.requestWindow = 'OK opener='+(w.opener===window); w.close(); } catch(e) { r.requestWindow = 'ERR:'+e.name+':'+e.message; } }
+  document.getElementById('o').textContent = JSON.stringify(r);
+  await fetch('/report', { method:'POST', body: JSON.stringify(r) }).catch(e=>{});
+  document.title = 'done';
+})();
+</script>

@@ -83,9 +83,14 @@ everything needed, so no bindings work is required (ADR 0004/0005):
   entry, error handling, listener teardown) — the complexity ADR 0008 deferred
   is now in scope, scoped down to recovery-key entry (not the full aurora
   SetupRecovery/SaveRecoveryKey/ConfirmIdentity/ResetIdentity complex).
-- Identity **reset** and interactive **SAS verification** are intentionally left
-  out of the first cut; `recovery.ts` already wraps the state/recover/enable
-  calls so they can be added without reshaping the module.
+- Identity **reset** stays out of scope. Interactive **SAS verification**
+  ("verify with another device") shipped in a later cut: `src/matrix/
+  verification.ts` (state machine over the FFI `SessionVerificationController`,
+  hardened against known rust-sdk 0.18 issues) + `src/ui/VerifyDeviceDialog.tsx`;
+  the recovery dialog offers it when `hasDevicesToVerifyAgainst()` is true, and
+  incoming own-device requests are surfaced app-wide (foreign senders are
+  dropped). Recovery unlock uses `recoverAndFixBackup` and a split error
+  taxonomy (wrong-key / import / network). E2E: `supertest/recovery-e2e.mjs`.
 - `RecoveryDialog` is presentational: it takes `client` + callbacks and owns no
   app state, so the login orchestrator (App/oidc) decides when to mount it. See
   `docs/recovery-integration-notes.md`.

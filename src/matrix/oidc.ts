@@ -53,6 +53,8 @@ export interface OidcLoginConfig {
   logoUri?: string;
   tosUri?: string;
   policyUri?: string;
+  /** Homeserver to log in against; defaults to the configured HOMESERVER. */
+  homeserverUrl?: string;
 }
 
 export interface OidcStartOptions {
@@ -122,7 +124,7 @@ export async function startOidcLogin(
   clearPersistedSession();
 
   step("Starting the Matrix client…");
-  const client = await buildClient(HOMESERVER);
+  const client = await buildClient(config.homeserverUrl || HOMESERVER);
 
   const oauthConfiguration = {
     clientName: config.clientName,

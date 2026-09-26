@@ -94,3 +94,11 @@ feature*, nothing downstream can proceed. Everything before it (Step 0) is cheap
 - Fill `LICENSE.md` Licensor/contact fields; verify BSL text verbatim (ADR 0010).
 - Keep multi-threaded WASM off, or COOP/COEP headers will collide with widget
   iframes (see #3 hosting discussion).
+
+## Research spikes
+
+- **Widget pop-out / Picture-in-Picture** (2026-09-26): [docs/pip-spike.md](./pip-spike.md).
+  Verdict: Document PiP (Chrome 116+, Firefox 151+) with a fresh iframe and a
+  rebound pump is the pure-web path; the iframe always reloads; always-on-top is
+  not delivered on native Wayland; mobile has no interactive floating from the web.
+  Raw reports + prototype in [docs/pip-spike/](./pip-spike/).

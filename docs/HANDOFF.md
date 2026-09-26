@@ -69,6 +69,12 @@ Building a NeoBoard 2-user collaboration test surfaced:
   widget-toolkit widgets (NeoBoard/poll/barcamp) never send → handshake deadlock right
   after `supported_api_versions`. Fixed (`feat/robust-room-listing`); the driver now
   advances to the capabilities request.
+  > **Correction (2026-09-09):** "honoring" it was itself wrong. The spec meaning of
+  > `waitForIframeLoad` is the INVERSE of its name (true = start immediately, false =
+  > wait for `content_loaded`), and Marcade mapped it straight through, so any widget
+  > written by another client (Element writes no flag ⇒ default true) deadlocked
+  > exactly as described above. The pump now never gates on `content_loaded` — it
+  > negotiates on the widget's first inbound message. See the note in `driver.ts`.
 - **BLOCKER (#5):** after the driver sends the `capabilities` request, **NeoBoard never
   responds** → stuck on "Loading…". The driver advertises only widget-API `0.0.1`; likely
   a version/compat gap between the rust-sdk widget driver and NeoBoard's newer
@@ -83,7 +89,7 @@ A good Marcade app stores its shared state in **Matrix room state events, no bac
 (the Nordeck pattern: `net.nordeck.whiteboard.*`, `net.nordeck.poll.*`). Ephemeral
 real-time (cursors) → to-device. This is what makes an app collaborative, portable, and
 E2EE-friendly. Reference widgets: NeoBoard, matrix-poll, matrix-barcamp; survey in
-`~/projects/element/matrix-widgets/OVERVIEW.md`.
+`~/projects/marcade/marcade-store/matrix-widgets/OVERVIEW.md`.
 
 ## Next tasks (suggested order)
 1. **Merge `feat/robust-room-listing` → `main`** (two verified fixes; user gated).
@@ -101,7 +107,7 @@ E2EE-friendly. Reference widgets: NeoBoard, matrix-poll, matrix-barcamp; survey 
 - `scripts/neoboard-e2e-setup.sh` — logs in two users (marcade, marcade2), creates a
   shared room, installs the NeoBoard widget (`waitForIframeLoad:false`), and writes
   per-user `?restore` fragments (roomId + widgetUrl) to files. Never prints tokens.
-- Serve NeoBoard: `cd ~/projects/element/matrix-widgets/matrix-neoboard/matrix-neoboard-widget
+- Serve NeoBoard: `cd ~/projects/marcade/marcade-store/matrix-widgets/external-projects/matrix-neoboard/matrix-neoboard-widget
   && yarn vite build && yarn vite preview --port 5283 --outDir build`.
 - Test Marcade against a **production preview** (`vite build` + `vite preview --port 4173`)
   and point the spec at it via `MARCADE_BASE=http://localhost:4173`.

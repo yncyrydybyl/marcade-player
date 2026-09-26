@@ -82,6 +82,7 @@ function AddDialog({
             className={`mc-seg-btn ${target === "existing" ? "is-on" : ""}`}
             onClick={() => setTarget("existing")}
             disabled={rooms.length === 0}
+            title={rooms.length === 0 ? "Open the Rooms tab once to load your room list" : undefined}
           >
             Existing room
           </button>
@@ -132,15 +133,29 @@ function AddDialog({
   );
 }
 
+// The store catalog rarely changes: fetch it once per page load, not on every
+// tab visit (the component unmounts on tab switch, so an effect-local fetch
+// would re-download each time).
+let catalogOnce: Promise<WidgetApp[]> | null = null;
+const loadCatalogOnce = () => (catalogOnce ??= fetchStoreCatalog());
+
 export function AppsTab({ session, rooms, onAdded }: Props) {
   const [selected, setSelected] = useState<WidgetApp | null>(null);
   // Start from the static curated list, then fold in the live marcade.store
   // catalog (Phase 3). On fetch failure the static list stands.
   const [apps, setApps] = useState<WidgetApp[]>(CATALOG);
   useEffect(() => {
-    const ac = new AbortController();
-    fetchStoreCatalog(ac.signal).then((store) => setApps(mergeCatalog(store)));
-    return () => ac.abort();
+    let mounted = true;
+    loadCatalogOnce()
+      .then((store) => {
+        if (mounted) setApps(mergeCatalog(store));
+      })
+      .catch(() => {
+        /* static CATALOG stands */
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   return (

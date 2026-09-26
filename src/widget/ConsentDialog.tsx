@@ -93,39 +93,54 @@ export function ConsentDialog(props: {
 
 const S: Record<string, React.CSSProperties> = {
   overlay: {
-    position: "absolute",
+    // Fixed (viewport-relative), not absolute: the widget host is now a
+    // full-height flex container, and an absolute overlay could mis-size or hide
+    // behind the iframe. Fixed + a high z-index guarantees the permission modal is
+    // always centered on top and clickable, over the widget AND the topbar.
+    position: "fixed",
     inset: 0,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    background: "rgba(0,0,0,0.45)",
-    zIndex: 10,
+    background: "rgba(0,0,0,0.55)",
+    zIndex: 1000,
   },
   card: {
-    background: "var(--bg, #fff)",
-    color: "var(--fg, #111)",
+    // Use the app's panel tokens (the old --bg/--fg fell back to dark-on-dark and
+    // was unreadable in dark mode).
+    background: "var(--card, #16181f)",
+    color: "var(--text, #eceef3)",
+    border: "1px solid var(--card-border, #262a34)",
     borderRadius: 8,
     padding: 20,
     width: "min(520px, 92%)",
     maxHeight: "90%",
     display: "flex",
     flexDirection: "column",
-    boxShadow: "0 8px 32px rgba(0,0,0,0.3)",
+    boxShadow: "0 8px 32px rgba(0,0,0,0.45)",
   },
   title: { margin: "0 0 4px", fontSize: 18 },
   subtitle: { margin: "0 0 12px", fontSize: 13, opacity: 0.8 },
   scroll: { overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 12 },
-  group: { border: "1px solid #ccc", borderRadius: 6, padding: "8px 12px", margin: 0 },
+  group: { border: "1px solid var(--card-border, #262a34)", borderRadius: 6, padding: "8px 12px", margin: 0 },
   legend: { fontSize: 12, fontWeight: 600, textTransform: "uppercase", opacity: 0.7 },
   row: { display: "flex", gap: 8, alignItems: "flex-start", padding: "3px 0", fontSize: 13 },
   actions: { display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 },
-  deny: { padding: "8px 14px", borderRadius: 6, border: "1px solid #ccc", background: "transparent" },
+  deny: {
+    padding: "8px 14px",
+    borderRadius: 6,
+    border: "1px solid var(--card-border, #262a34)",
+    background: "transparent",
+    color: "var(--text, #eceef3)",
+    cursor: "pointer",
+  },
   approve: {
     padding: "8px 14px",
     borderRadius: 6,
     border: "none",
-    background: "#2f6fed",
+    background: "var(--accent, #7c7bff)",
     color: "#fff",
     fontWeight: 600,
+    cursor: "pointer",
   },
 };

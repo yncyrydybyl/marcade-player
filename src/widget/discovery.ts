@@ -25,6 +25,13 @@ export interface DiscoveredWidget {
   type?: string;
   /** Whether the widget wants ContentLoad before init (initAfterContentLoad). */
   waitForIframeLoad: boolean;
+  /**
+   * The widget's icon as an mxc:// URI (`data.avatar_url` per the widget spec),
+   * surfaced so the UI can render it without digging through `data`. Only mxc
+   * URIs are accepted — an http(s) value here would let a widget event point the
+   * client at an arbitrary tracking pixel.
+   */
+  avatarUrl?: string;
   /** Additional data blob from the widget event (creatorUserId, data, ...). */
   data?: Record<string, unknown>;
 }
@@ -53,12 +60,15 @@ export function parseWidgetEvent(
   if (!w || typeof w.url !== "string" || w.url.length === 0) {
     return null; // no url → not an active widget
   }
+  const avatar = w.data?.avatar_url;
   return {
     widgetId: stateKey,
     rawUrl: w.url,
     name: typeof w.name === "string" ? w.name : undefined,
     type: typeof w.type === "string" ? w.type : undefined,
     waitForIframeLoad: w.waitForIframeLoad !== false, // default true
+    avatarUrl:
+      typeof avatar === "string" && avatar.startsWith("mxc://") ? avatar : undefined,
     data: w.data,
   };
 }

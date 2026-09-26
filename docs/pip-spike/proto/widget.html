@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"><title>widget</title>
+<style>body{font:12px monospace;background:#223;color:#dfd;margin:4px}</style></head>
+<body><b>WIDGET</b> <span id="s"></span><pre id="log"></pre>
+<script>
+// count loads in sessionStorage (survives reload within same tab/frame), plus a random instance id
+let n = 0; try { n = (parseInt(sessionStorage.getItem('loads')||'0')+1); sessionStorage.setItem('loads', String(n)); } catch(e){ n = -1; }
+const inst = Math.random().toString(36).slice(2,8);
+const t0 = Date.now();
+function env() {
+  let ao = null; try { ao = Array.from(location.ancestorOrigins||[]); } catch(e){ ao = 'ERR:'+e.message; }
+  let parentIsTop = null; try { parentIsTop = (window.parent === window.top); } catch(e){ parentIsTop='ERR:'+e.message; }
+  let topLoc = null; try { topLoc = window.top.location.href; } catch(e){ topLoc = 'ERR('+e.name+')'; }
+  let parentLoc = null; try { parentLoc = window.parent.location.href; } catch(e){ parentLoc = 'ERR('+e.name+')'; }
+  return { inst, loadCount: n, loadedAt: t0, origin: location.origin, referrer: document.referrer,
+    ancestorOrigins: ao, parentIsTop, topLoc, parentLoc, parentIsSelf: window.parent === window,
+    hasOpener: !!window.opener, visibility: document.visibilityState, sandboxedOrigin: document.origin };
+}
+function log(...a){ const s=a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' '); document.getElementById('log').textContent += s+'\n'; console.log('[widget '+inst+']', s); }
+function send(type, data){ try { window.parent.postMessage({ from:'widget', inst, type, data, t: Date.now() }, '*'); } catch(e){ log('postMessage to parent failed', e.message); } }
+document.getElementById('s').textContent = 'inst='+inst+' load#'+n;
+log('LOADED', env());
+send('loaded', env());
+
+async function probe() {
+  const r = {};
+  try { const p = await navigator.permissions.query({name:'camera'}); r.permCamera = p.state; } catch(e){ r.permCamera = 'ERR:'+e.name+':'+e.message; }
+  try { const p = await navigator.permissions.query({name:'microphone'}); r.permMic = p.state; } catch(e){ r.permMic = 'ERR:'+e.name+':'+e.message; }
+  try { const d = await navigator.mediaDevices.enumerateDevices(); r.enumerateDevices = d.length + ' devices, kinds=' + [...new Set(d.map(x=>x.kind))].join(','); } catch(e){ r.enumerateDevices = 'ERR:'+e.name+':'+e.message; }
+  try { const w = window.open('about:blank', '_blank', 'width=200,height=100'); r.popup = w ? 'OPENED' : 'null(blocked)'; if (w) setTimeout(()=>{try{w.close()}catch(e){}}, 500); } catch(e){ r.popup = 'ERR:'+e.name+':'+e.message; }
+  try { r.getUserMediaFn = typeof navigator.mediaDevices.getUserMedia; } catch(e){ r.getUserMediaFn='ERR'; }
+  try { r.permissionsPolicyCamera = document.featurePolicy ? document.featurePolicy.allowsFeature('camera') : (document.permissionsPolicy ? document.permissionsPolicy.allowsFeature('camera') : 'n/a'); } catch(e){ r.permissionsPolicyCamera='ERR:'+e.message; }
+  try { r.permissionsPolicyPip = document.featurePolicy ? document.featurePolicy.allowsFeature('picture-in-picture') : 'n/a'; } catch(e){ r.permissionsPolicyPip='ERR:'+e.message; }
+  try { r.docPipInWidget = 'documentPictureInPicture' in window; } catch(e){}
+  // sandbox proofs: without allow-modals alert() is ignored (returns immediately + console warning); without allow-top-navigation setting top.location throws SecurityError
+  try { const a=performance.now(); alert('sandbox-test'); r.alertMs = Math.round(performance.now()-a); } catch(e){ r.alert='ERR:'+e.name+':'+e.message; }
+  try { window.top.location.href = 'http://localhost:8782/widget.html?navigated=1'; r.topNav = 'NO EXCEPTION (would navigate top!)'; } catch(e){ r.topNav = 'ERR:'+e.name+':'+e.message; }
+  try { const rp = navigator.permissions.query ? (await navigator.permissions.query({name:'clipboard-write'})).state : 'n/a'; r.permClipboardWrite = rp; } catch(e){ r.permClipboardWrite='ERR:'+e.name; }
+  try { r.sessionStorageLoads = sessionStorage.getItem('loads'); } catch(e){ r.sessionStorageLoads='ERR'; }
+  r.env = env();
+  return r;
+}
+window.addEventListener('message', async (ev) => {
+  const m = ev.data; if (!m || m.to !== 'widget') return;
+  log('GOT from host:', { type: m.type, srcIsParent: ev.source === window.parent, srcIsTop: ev.source === window.top, origin: ev.origin });
+  if (m.type === 'ping') send('pong', { echo: m.n, env: env() });
+  if (m.type === 'probe') send('probe', await probe());
+  if (m.type === 'env') send('env', env());
+});
+document.addEventListener('visibilitychange', () => send('visibility', document.visibilityState));
+window.addEventListener('pagehide', (e) => { send('pagehide', { persisted: e.persisted }); console.log('[widget '+inst+'] pagehide'); });
+window.addEventListener('unload', () => console.log('[widget '+inst+'] unload'));
+// periodic heartbeat so host can see whether messages keep arriving after a move
+setInterval(() => send('hb', { n, visibility: document.visibilityState }), 1000);
+</script></body></html>

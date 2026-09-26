@@ -5,9 +5,10 @@
  * login does not transfer cross-signing/backup secrets, so this device starts
  * out `unverified` and cannot decrypt existing E2EE rooms. The dialog reports
  * the device's verification/recovery status and lets the user paste their
- * recovery key to import the secrets (`Encryption.recover`), after which the
- * device becomes verified and rooms decrypt. QR logins (ADR 0008) do this
- * automatically and must NOT show this dialog.
+ * recovery key to import the secrets, after which the device becomes verified
+ * and rooms decrypt. QR logins (ADR 0008) do this automatically and must NOT
+ * show this dialog. When the account has other cross-signed devices, it also
+ * offers the interactive path (`onVerifyDevice` → VerifyDeviceDialog).
  *
  * Presentational + self-contained: it receives the authenticated `client` and
  * lifecycle callbacks via props and never touches app-level state directly. All
@@ -15,11 +16,15 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  classifyRecoveryError,
   getEncryption,
   isDeviceUsable,
   onVerificationChange,
   readEncryptionStatus,
   recoverWithKey,
+  recoveryKeyFormatHint,
+  waitForE2eeInit,
+  waitForVerified,
   type EncryptionApi,
   type EncryptionStatus,
 } from "../matrix/recovery";
@@ -38,9 +43,15 @@ export interface RecoveryDialogProps {
    * make recovery mandatory (no skip button).
    */
   onSkip?: () => void;
+  /**
+   * Called when the user picks "verify with another device" instead. Only
+   * offered when the account actually has cross-signed devices to verify
+   * against. Optional — omit to hide the interactive path.
+   */
+  onVerifyDevice?: () => void;
 }
 
-type Step = "checking" | "needs-recovery" | "recovering" | "verified" | "error";
+type Step = "checking" | "needs-recovery" | "recovering" | "finishing" | "verified" | "error";
 
 const STATUS_LABEL: Record<EncryptionStatus["verification"], string> = {
   unknown: "Checking…",
@@ -48,47 +59,68 @@ const STATUS_LABEL: Record<EncryptionStatus["verification"], string> = {
   unverified: "This device cannot yet decrypt your encrypted rooms.",
 };
 
+/** Bounded wait for the verified flip after a recover() that resolved. */
+const VERIFIED_WAIT_MS = 20_000;
+
 export function RecoveryDialog(props: RecoveryDialogProps) {
-  const { client, onVerified, onSkip } = props;
+  const { client, onVerified, onSkip, onVerifyDevice } = props;
 
   const [step, setStep] = useState<Step>("checking");
   const [status, setStatus] = useState<EncryptionStatus | null>(null);
   const [key, setKey] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [canVerifyDevice, setCanVerifyDevice] = useState(false);
 
-  // The encryption FFI object is stable for the client's lifetime; grab it once.
-  const encRef = useRef<EncryptionApi | null>(null);
+  // The encryption FFI object is stable for the client's lifetime; cache it
+  // PER CLIENT (a stale cache from a previous client must never survive).
+  const encRef = useRef<{ client: unknown; enc: EncryptionApi } | null>(null);
   const getEnc = useCallback((): EncryptionApi => {
-    if (!encRef.current) encRef.current = getEncryption(client);
-    return encRef.current;
+    if (!encRef.current || encRef.current.client !== client) {
+      encRef.current = { client, enc: getEncryption(client) };
+    }
+    return encRef.current.enc;
   }, [client]);
 
   // Initial status read + subscribe to verification changes so a recover()
-  // completing anywhere flips us to "verified" without polling.
+  // completing anywhere flips us to "verified" without polling. The state
+  // reads are only meaningful once the SDK's E2EE init task (spawned at
+  // login/restore, network-bound) has finished — wait for it first, bounded.
   useEffect(() => {
     let cancelled = false;
     let handle: { cancel(): void } | null = null;
-    try {
+    (async () => {
       const enc = getEnc();
-      const initial = readEncryptionStatus(enc);
+      await waitForE2eeInit(enc);
       if (cancelled) return;
+      const initial = readEncryptionStatus(enc);
       setStatus(initial);
+      // Success is always shown explicitly (the "done" screen) and the host is
+      // only notified when the user clicks Continue — an auto-close here made a
+      // successful recover look like the dialog silently vanished.
       setStep(isDeviceUsable(initial) ? "verified" : "needs-recovery");
-      if (isDeviceUsable(initial)) onVerified();
 
       handle = onVerificationChange(enc, (verification) => {
         setStatus((prev) => (prev ? { ...prev, verification } : prev));
         if (verification === "verified") {
           setStep("verified");
-          onVerified();
+          setKey(""); // drop the secret from state as soon as it's not needed
         }
       });
-    } catch (e) {
+
+      // Only offer the interactive path when there is a device to talk to
+      // (cross-signed, non-dehydrated — the FFI filters those).
+      if (onVerifyDevice) {
+        enc
+          .hasDevicesToVerifyAgainst()
+          .then((has) => !cancelled && setCanVerifyDevice(has))
+          .catch(() => {});
+      }
+    })().catch((e) => {
       if (!cancelled) {
         setErrorMsg(String((e as Error)?.message ?? e));
         setStep("error");
       }
-    }
+    });
     return () => {
       cancelled = true;
       handle?.cancel();
@@ -101,28 +133,55 @@ export function RecoveryDialog(props: RecoveryDialogProps) {
     if (!key.trim()) return;
     setStep("recovering");
     setErrorMsg("");
+    const enc = getEnc();
     try {
-      await recoverWithKey(getEnc(), key);
-      // The verification listener will flip us to "verified"; but read once more
-      // in case the listener hasn't fired synchronously.
-      const after = readEncryptionStatus(getEnc());
-      setStatus(after);
-      if (isDeviceUsable(after)) {
-        setStep("verified");
-        onVerified();
-      } else {
-        // recover() resolved but the identity isn't usable yet — keep waiting on
-        // the listener, but let the user retry if it never lands.
-        setStep("needs-recovery");
-      }
+      await recoverWithKey(enc, key);
     } catch (e) {
-      setErrorMsg(recoveryErrorMessage(e));
+      const failure = classifyRecoveryError(e);
+      console.warn(`[recovery] recover failed (${failure.kind}): ${failure.detail}`);
+      // "Import" means the key WAS right — secret storage opened — but a stored
+      // secret was damaged. Cross-signing may still have imported: if the
+      // device reads verified, this is a success with a caveat, not a failure
+      // (Element X treats it the same; upstream rust-sdk PR #5647).
+      if (failure.kind === "import" && isDeviceUsable(readEncryptionStatus(enc))) {
+        setStatus(readEncryptionStatus(enc));
+        setStep("verified");
+        return;
+      }
+      setErrorMsg(userMessageFor(failure.kind, failure.detail, key));
+      setStep("error");
+      return;
+    }
+    // recover() resolved. The verified flip can lag behind (it needs the
+    // /keys/query round-trips) — wait bounded instead of silently resetting.
+    const after = readEncryptionStatus(enc);
+    setStatus(after);
+    if (isDeviceUsable(after)) {
+      setStep("verified");
+      return;
+    }
+    setStep("finishing");
+    const ok = await waitForVerified(enc, VERIFIED_WAIT_MS);
+    if (ok) {
+      setStatus(readEncryptionStatus(enc));
+      setStep("verified");
+    } else {
+      // Key accepted, secrets imported, but the device never read verified —
+      // typically a secret is missing from the account's secret storage
+      // (upstream rust-sdk #4859). Be explicit; a silent reset here looked
+      // like "nothing happened".
+      console.warn("[recovery] recover succeeded but device did not become verified within", VERIFIED_WAIT_MS, "ms — status:", readEncryptionStatus(enc));
+      setErrorMsg(
+        "Your key was accepted, but this device still couldn't be fully verified — " +
+          "some encryption secrets seem to be missing from your account's secure storage. " +
+          "Try verifying with another signed-in device instead, or reset your recovery key from a working device.",
+      );
       setStep("error");
     }
   }, [key, getEnc, onVerified]);
 
   const verification = status?.verification ?? "unknown";
-  const busy = step === "recovering" || step === "checking";
+  const busy = step === "recovering" || step === "checking" || step === "finishing";
 
   return (
     <div
@@ -207,8 +266,25 @@ export function RecoveryDialog(props: RecoveryDialogProps) {
               onClick={() => void submit()}
               disabled={busy || !key.trim()}
             >
-              {step === "recovering" ? "Verifying…" : "Unlock encrypted messages"}
+              {step === "recovering"
+                ? "Verifying…"
+                : step === "finishing"
+                  ? "Finishing…"
+                  : "Unlock encrypted messages"}
             </button>
+
+            {onVerifyDevice && canVerifyDevice && (
+              <button
+                type="button"
+                className="mc-btn mc-btn-secondary"
+                data-testid="recovery-verify-device"
+                onClick={onVerifyDevice}
+                disabled={busy}
+                style={S.skip}
+              >
+                Verify with another device instead
+              </button>
+            )}
 
             {onSkip && (
               <button
@@ -230,13 +306,31 @@ export function RecoveryDialog(props: RecoveryDialogProps) {
 }
 
 /**
- * Turn an FFI recover() rejection into something a user can act on. The FFI
- * surfaces a wrong/malformed key as an opaque error; we keep the raw text but
- * lead with a hint.
+ * Turn a classified `recover*` failure into a message the user can act on —
+ * split by cause instead of the old blanket "check your key" (which also
+ * covered network errors and damaged server-side secrets).
  */
-function recoveryErrorMessage(e: unknown): string {
-  const raw = String((e as Error)?.message ?? e);
-  return `Could not unlock with that key — check it and try again. (${raw})`;
+function userMessageFor(kind: ReturnType<typeof classifyRecoveryError>["kind"], detail: string, key: string): string {
+  switch (kind) {
+    case "wrong-key": {
+      const hint = recoveryKeyFormatHint(key);
+      return (
+        "That key doesn't unlock this account's secure storage — check it and try again." +
+        (hint ? ` Hint: ${hint}.` : "") +
+        ` (${detail})`
+      );
+    }
+    case "import":
+      return (
+        "Your key is correct, but some secrets stored in your account are damaged and could not be imported. " +
+        "Verifying with another signed-in device may still work. " +
+        `(${detail})`
+      );
+    case "network":
+      return `A network or server error interrupted the recovery — your key was not judged. Please try again. (${detail})`;
+    default:
+      return `Could not unlock with that key. (${detail})`;
+  }
 }
 
 const S: Record<string, React.CSSProperties> = {

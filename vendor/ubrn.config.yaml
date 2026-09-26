@@ -6,7 +6,9 @@
 # these features). See ADR 0005.
 rust:
   repo: https://github.com/matrix-org/matrix-rust-sdk
-  ref: cf099deb272f2ef44a0b8b8f7afd96004c3a822a
+  # matrix-sdk-0.18.0 (2026-06-02); previous: cf099deb… (0.17.0). uniffi stays
+  # 0.31, wasm-bindgen stays 0.2.114 — no toolchain change for this bump.
+  ref: 7fdff1495031267028c14e0fea6c5dd77cdefa93
   manifestPath: bindings/matrix-sdk-ffi/Cargo.toml
 web:
   workspace: true

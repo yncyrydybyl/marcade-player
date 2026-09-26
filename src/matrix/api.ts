@@ -8,7 +8,6 @@
  */
 
 import { WIDGET_STATE_TYPES, parseRoomWidgets, type DiscoveredWidget } from "../widget/discovery";
-import { resolveWidgetUrl } from "../widget/template";
 import type { WidgetApp } from "../apps/catalog";
 
 export interface SessionInfo {
@@ -22,6 +21,16 @@ export interface SessionInfo {
    * live token off `client.session()` instead of holding one.
    */
   getToken: () => Promise<string>;
+  /**
+   * Force the SDK to refresh the access token, then resolve once it has (or
+   * failed). These CS-API calls talk to the homeserver directly, bypassing the
+   * SDK, so the SDK's automatic on-401 refresh never sees them — a token that
+   * expired since the last sync (or was restored already-stale before the first
+   * sync) would otherwise 401 forever. We nudge the SDK with one authenticated
+   * request: it hits M_UNKNOWN_TOKEN, refreshes via the refresh token, retries,
+   * and updates `client.session()` — after which `getToken` returns the new one.
+   */
+  refresh: () => Promise<void>;
 }
 
 /** Pull the bits we need for CS-API calls out of the authenticated FFI client. */
@@ -31,6 +40,17 @@ export async function getSessionInfo(client: any, baseUrl: string): Promise<Sess
     userId: client.userId(),
     deviceId: client.deviceId(),
     getToken: async () => (await client.session()).accessToken as string,
+    refresh: async () => {
+      // `fetchMediaPreviewConfig` is a cheap, read-only, AUTHENTICATED account-data
+      // GET that always hits the server (no local cache), so a stale token makes it
+      // 401 → the SDK's SendRequest future refreshes and retries. We only want that
+      // side effect; the config value and any residual error are irrelevant here.
+      try {
+        await client.fetchMediaPreviewConfig();
+      } catch {
+        /* the point is the refresh the request triggers, not its result */
+      }
+    },
   };
 }
 
@@ -39,6 +59,25 @@ export interface RoomSummary {
   name: string;
   avatarUrl?: string;
   widgets: DiscoveredWidget[];
+}
+
+/**
+ * Thrown when the session is definitively dead (401 even after a forced token
+ * refresh). Carries a `code` so callers branch on the TYPE, never on message
+ * text — server response bodies get interpolated into other error messages, so
+ * a substring match would let a hostile homeserver response force a logout.
+ */
+export class AuthExpiredError extends Error {
+  readonly code = "auth-expired" as const;
+  constructor() {
+    super("Your session has expired — please sign in again.");
+    this.name = "AuthExpiredError";
+  }
+}
+
+/** Type guard robust across bundling/realm boundaries (checks the code field). */
+export function isAuthExpiredError(e: unknown): boolean {
+  return (e as { code?: string })?.code === "auth-expired";
 }
 
 async function csFetch(s: SessionInfo, path: string, init?: RequestInit): Promise<Response> {
@@ -53,10 +92,27 @@ async function csFetch(s: SessionInfo, path: string, init?: RequestInit): Promis
       },
     });
   };
-  const res = await once();
-  // A rotated MAS token surfaces as 401 M_UNKNOWN_TOKEN; the SDK's sync loop
-  // keeps a fresh one, so re-read and retry once before giving up.
-  if (res.status === 401) return once();
+  let res = await once();
+  // A rotated/expired MAS token surfaces as 401 M_UNKNOWN_TOKEN. Actively force
+  // the SDK to refresh (the sync loop may not have run yet — e.g. createRoom on a
+  // just-restored session fires before the first sync), then re-read the live
+  // token and retry once. A SECOND 401 means the refresh token itself is dead —
+  // say so clearly instead of silently returning empty data.
+  if (res.status === 401) {
+    await s.refresh();
+    res = await once();
+    if (res.status === 401) {
+      throw new AuthExpiredError();
+    }
+    return res;
+  }
+  // Rate limit: honor Retry-After once (capped), then retry — otherwise batch
+  // scans mislabel throttled rooms as empty.
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get("Retry-After")) || 1;
+    await new Promise((r) => setTimeout(r, Math.min(retryAfter, 5) * 1000));
+    return once();
+  }
   return res;
 }
 
@@ -75,6 +131,44 @@ async function fetchRoomState(
   const res = await csFetch(s, `/rooms/${encodeURIComponent(roomId)}/state`, { signal });
   if (!res.ok) return [];
   return (await res.json()) as StateEvent[];
+}
+
+/**
+ * MSC4143 RTC transport discovery, for call widgets (Element Call). Newer EC
+ * builds ask the hosting client via the `org.matrix.msc4515.get_rtc_transports`
+ * widget action and — if the client can't answer — fall back to their OWN app
+ * config (the public sfu.call.element.io), silently splitting a call across
+ * SFUs. Answer from the homeserver's unstable endpoint, then from the server's
+ * well-known `org.matrix.msc4143.rtc_foci` (same object shape). Returns [] if
+ * neither is available. (Shim until the vendored rust-sdk ships upstream #6791,
+ * which moves this into the widget machine.)
+ */
+export async function getRtcTransports(s: SessionInfo): Promise<unknown[]> {
+  try {
+    const token = await s.getToken();
+    const res = await fetch(
+      `${s.baseUrl}/_matrix/client/unstable/org.matrix.msc4143/rtc/transports`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (res.ok) {
+      const body = (await res.json()) as { rtc_transports?: unknown[] };
+      if (Array.isArray(body.rtc_transports)) return body.rtc_transports;
+    }
+  } catch {
+    /* endpoint missing/unreachable — try well-known */
+  }
+  try {
+    const domain = s.userId.split(":").slice(1).join(":");
+    const res = await fetch(`https://${domain}/.well-known/matrix/client`);
+    if (res.ok) {
+      const wk = (await res.json()) as Record<string, unknown>;
+      const foci = wk["org.matrix.msc4143.rtc_foci"];
+      if (Array.isArray(foci)) return foci;
+    }
+  } catch {
+    /* no transports discoverable */
+  }
+  return [];
 }
 
 /** Widget state events set in a room. */
@@ -243,29 +337,29 @@ export async function addWidgetToRoom(
   roomId: string,
   app: WidgetApp,
   overrideUrl?: string,
-): Promise<void> {
+): Promise<DiscoveredWidget> {
   const widgetId = `marcade-${app.id}-${Date.now().toString(36)}`;
   const rawUrl = app.custom ? (overrideUrl ?? "") : app.url;
   if (!rawUrl) throw new Error("a widget URL is required");
-  const url = resolveWidgetUrl(rawUrl, {
-    widgetId,
-    userId: s.userId,
-    roomId,
-    deviceId: s.deviceId,
-    baseUrl: s.baseUrl,
-    clientTheme: "dark",
-  });
-  // matrix-widget-toolkit widgets (Nordeck: NeoBoard/poll/…) declare
-  // waitForIframeLoad:false and never send content_loaded — waiting for it
-  // deadlocks the capability handshake. Detect them (hosted store bundles or a
-  // toolkit-style param) and store the right flag.
-  const isToolkit = /\/apps\/[^/]+\/(latest|\d)/.test(url) || /[?&](widgetId|matrix_widget_id)=/.test(url);
   const content = {
     type: app.type,
-    url,
+    // Store the TEMPLATE ($placeholders intact), like Element does — clients
+    // resolve at render time (openWidget → resolveWidgetUrl). Storing a
+    // resolved URL broke deep-link dedupe (the per-install matrix_widget_id
+    // made every comparison miss, stacking one state event per visit) and
+    // leaked user id/device id into room state for no benefit.
+    url: rawUrl,
     name: app.name,
     creatorUserId: s.userId,
-    waitForIframeLoad: !isToolkit,
+    // Spec meaning (matrix-widget-api IWidget): true = the client starts talking
+    // right after the iframe loads; false = it waits for the widget's
+    // `content_loaded`. None of the widgets we host send `content_loaded` — the
+    // matrix-widget-toolkit ones don't, and matrix-js-sdk widgets built with
+    // `createRoomWidgetClient(…, sendContentLoaded = false)` don't either — so
+    // `true` is the honest value. Writing `false` (as we used to, for anything
+    // that looked like a toolkit URL) tells OTHER clients to wait for a message
+    // that never comes, which hangs the widget for them.
+    waitForIframeLoad: true,
     data: { title: app.name },
   };
   const res = await csFetch(
@@ -274,4 +368,13 @@ export async function addWidgetToRoom(
     { method: "PUT", body: JSON.stringify(content) },
   );
   if (!res.ok) throw new Error(`addWidget failed: ${res.status} ${await res.text()}`);
+  // Hand back the widget we just wrote so callers don't need a state re-fetch.
+  return {
+    widgetId,
+    rawUrl,
+    name: app.name,
+    type: app.type,
+    waitForIframeLoad: true,
+    data: content.data,
+  };
 }

@@ -33,6 +33,20 @@ describe("parseWidgetEvent", () => {
     const w = parseWidgetEvent("w4", { url: "https://z", waitForIframeLoad: false });
     expect(w?.waitForIframeLoad).toBe(false);
   });
+
+  it("surfaces data.avatar_url — mxc URIs only", () => {
+    const w = parseWidgetEvent("w5", {
+      url: "https://z",
+      data: { avatar_url: "mxc://hs.example/abc123" },
+    });
+    expect(w?.avatarUrl).toBe("mxc://hs.example/abc123");
+    // http(s) values must NOT pass through (arbitrary-URL smuggling via state).
+    const bad = parseWidgetEvent("w6", {
+      url: "https://z",
+      data: { avatar_url: "https://evil.example/pixel.png" },
+    });
+    expect(bad?.avatarUrl).toBeUndefined();
+  });
 });
 
 describe("parseRoomWidgets", () => {

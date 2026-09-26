@@ -4,10 +4,11 @@
  * and market wishes. Signing in is the entry gate — until then the Rooms tab
  * hosts the QR login. A TEST-ONLY ?restore path bypasses the grant for e2e.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
 import {
+  attachAuthErrorDelegate,
   buildClient,
   clearPersistedSession,
   clearRecoveryDismissed,
@@ -24,11 +25,14 @@ import {
   type QrPhase,
 } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
+import { acquireTabLock, stealTabLock } from "./matrix/tabLock";
 import {
   addWidgetToRoom,
   createRoom,
   fetchRoomWidgets,
+  getRtcTransports,
   getSessionInfo,
+  isAuthExpiredError,
   listRooms,
   listRoomsViaSync,
   type RoomSummary,
@@ -36,17 +40,41 @@ import {
 } from "./matrix/api";
 // Rooms load progressively (accounts can have thousands of rooms); track how many.
 import { resolveWidgetUrl } from "./widget/template";
-import type { WidgetApp } from "./apps/catalog";
+import { ensureWidgetTemplate, type WidgetApp } from "./apps/catalog";
 import type { DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
+import { widgetUrlProblem } from "./widget/urlcheck";
 import { RoomsTab } from "./tabs/RoomsTab";
+// Stale-while-revalidate room list: the last scan is cached locally per user.
+import { clearRoomsCache, createThrottledRoomsSaver, loadRoomsCache } from "./tabs/roomsCache";
+import { widgetIconSources } from "./widget/icon";
+import { WidgetIcon } from "./ui/WidgetIcon";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
-import { HOMESERVER } from "./config";
+import { clientHomeserver, getHomeserver, setHomeserver } from "./config";
+import { discoverHomeserver, type DiscoveredHomeserver } from "./matrix/wellKnown";
 import { loginWithOidcPopup, handleOidcPopupCallback } from "./matrix/oidc";
-import { getEncryption, readEncryptionStatus, isDeviceUsable } from "./matrix/recovery";
+import {
+  getEncryption,
+  isDeviceUsable,
+  onVerificationChange,
+  readEncryptionStatus,
+  waitForE2eeInit,
+} from "./matrix/recovery";
 import { RecoveryDialog } from "./ui/RecoveryDialog";
+import { VerifyDeviceDialog } from "./ui/VerifyDeviceDialog";
+import {
+  createVerificationService,
+  type IncomingVerificationRequest,
+  type VerificationService,
+} from "./matrix/verification";
+import { HelpDialog } from "./ui/HelpDialog";
+import { SettingsDialog, applyThemePref, loadThemePref } from "./ui/SettingsDialog";
 import "./App.css";
+
+// Apply the persisted theme before first paint (module scope, not an effect —
+// avoids a dark→light flash).
+applyThemePref(loadThemePref());
 type Tab = "rooms" | "apps" | "wishes";
 const TABS: { id: Tab; label: string }[] = [
   { id: "rooms", label: "Rooms" },
@@ -82,9 +110,29 @@ export function formatLoginError(e: unknown): string {
   return parts.join("\n");
 }
 
-/** The TEST-ONLY `#restore=…` token path is active (see the effect below). */
+/**
+ * The TEST-ONLY `#restore=…` token path is active (see the effect below).
+ * SECURITY: hard-gated out of production builds — an ungated token path is a
+ * login-CSRF vector (a crafted link could silently sign the browser into an
+ * attacker's account and persist it). E2E builds opt in via VITE_E2E=1.
+ */
+/**
+ * The TEST-ONLY `#restore=…` parameters, captured ONCE at module load. The
+ * address-bar sync effect rewrites the URL to the bare path as soon as the app
+ * mounts with no widget open, which used to wipe the hash before the bindings
+ * were ready and the restore effect got to read it (every token-restore e2e
+ * then sat on the login card). Reading it here, before React mounts, makes the
+ * restore immune to later URL rewrites. Build-gated as before.
+ */
+const RESTORE_PARAMS: URLSearchParams | null = (() => {
+  if (!import.meta.env.DEV && !import.meta.env.VITE_E2E) return null;
+  if (typeof window === "undefined") return null;
+  const p = new URLSearchParams(window.location.hash.slice(1));
+  return p.has("restore") ? p : null;
+})();
+
 function isRestoreUrl(): boolean {
-  return new URLSearchParams(window.location.hash.slice(1)).has("restore");
+  return RESTORE_PARAMS !== null;
 }
 
 /** A widget deep-link: `?widget=<url>&room=<roomId>` (query or hash form). */
@@ -92,6 +140,26 @@ export interface WidgetDeepLink {
   url: string;
   /** Target room; when absent the fast path creates a fresh room. */
   roomId?: string;
+}
+
+/** One open widget (room·widget). Several can be open at once, tab-switched. */
+interface OpenWidgetState {
+  /** Stable identity: `${roomId}::${widgetId}` — used for tab keys + dedupe. */
+  key: string;
+  ffi: Ffi;
+  room: RoomInterface;
+  roomId: string;
+  widgetId: string;
+  /** Resolved iframe URL. */
+  url: string;
+  /** Raw (template) URL — what the shareable deep-link carries. */
+  rawUrl: string;
+  /** Display label for the tab (room name, falling back to the room id). */
+  name: string;
+  /** mxc:// icon from the widget event (data.avatar_url), for the tab strip. */
+  avatarUrl?: string;
+  /** Raw `waitForIframeLoad` from the widget event — diagnostic only (driver.ts). */
+  waitForIframeLoad: boolean;
 }
 
 /**
@@ -109,6 +177,15 @@ export interface WidgetDeepLink {
  */
 function cleanParentUrl(): string {
   return window.location.origin + window.location.pathname;
+}
+
+/** Displayable origin of an untrusted URL (never throws, never echoes paths). */
+function safeOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "(invalid URL)";
+  }
 }
 
 export function readWidgetDeepLink(): WidgetDeepLink | null {
@@ -131,8 +208,51 @@ export function App() {
   // If this page was opened as the OIDC callback popup, hand the URL back to the
   // opener and close — computed once so the render can short-circuit (see below).
   const [oidcPopup] = useState(() => handleOidcPopupCallback());
+  // Single-active-tab guard (persistent login): MAS refresh tokens are
+  // single-use, so two tabs each running an SDK client would rotate the same
+  // token against each other and one of them would kill the session. Only the
+  // lock-holding tab builds a client; others show a takeover screen.
+  const [tabLockState, setTabLockState] = useState<"checking" | "active" | "blocked">("checking");
+  // Guards the takeover button: a second click while the steal is pending would
+  // issue a second {steal:true} request that aborts our OWN freshly-held lock
+  // (→ spurious reload of the tab the user just claimed).
+  const [takingOver, setTakingOver] = useState(false);
+  // The session is dead (refresh token revoked/expired) — surfaced by the SDK's
+  // ClientDelegate.didReceiveAuthError or the csFetch 401 backstop. Rendered as
+  // an explicit re-login prompt instead of an eternal red error blob.
+  const [authExpired, setAuthExpired] = useState<null | { soft: boolean }>(null);
 
-  // Login flow state.
+  // Login flow state. The homeserver is the user's pick on the login card
+  // (remembered per browser), seeded from the deployment default. The QR
+  // rendezvous session is created THERE, so it must be right before scanning.
+  const [homeserverInput, setHomeserverInput] = useState<string>(() => getHomeserver());
+  // Discovery result for the CURRENT input (well-known → API base URL). Cleared
+  // whenever the input changes, so a login always resolves what is in the box.
+  const [hsResolved, setHsResolved] = useState<(DiscoveredHomeserver & { input: string }) | null>(null);
+  const [hsStatus, setHsStatus] = useState<{ kind: "checking" | "error"; text: string } | null>(null);
+  const hsDiscovery = useRef<Promise<DiscoveredHomeserver> | null>(null);
+  const resolveHomeserver = useCallback(async (): Promise<DiscoveredHomeserver> => {
+    const input = homeserverInput.trim();
+    if (hsResolved && hsResolved.input === input) return hsResolved;
+    if (!hsDiscovery.current) {
+      setHsStatus({ kind: "checking", text: "Looking up homeserver…" });
+      hsDiscovery.current = discoverHomeserver(input)
+        .then((r) => {
+          setHsResolved({ ...r, input });
+          setHsStatus(null);
+          return r;
+        })
+        .catch((e: Error) => {
+          setHsStatus({ kind: "error", text: e.message });
+          throw e;
+        })
+        .finally(() => {
+          hsDiscovery.current = null;
+        });
+    }
+    return hsDiscovery.current;
+  }, [homeserverInput, hsResolved]);
+  const loginHomeserver = hsResolved && hsResolved.input === homeserverInput.trim() ? hsResolved.baseUrl : "";
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrImage, setQrImage] = useState<string>("");
   const [submitCode, setSubmitCode] = useState<((code: number) => Promise<void>) | null>(null);
@@ -144,12 +264,32 @@ export function App() {
 
   // Session + workspace state.
   const [client, setClient] = useState<any>(null);
+  // After login the client's own homeserver is authoritative (a QR grant may
+  // even have switched it to the granting account's server).
+  const sessionHomeserver = useMemo(
+    () => clientHomeserver(client, loginHomeserver),
+    [client, loginHomeserver],
+  );
   // Show the recovery/verification dialog after a non-QR login whose device can't
   // yet decrypt E2EE (ADR 0011). QR logins transfer these secrets and skip it.
   const [showRecovery, setShowRecovery] = useState(false);
   // Recovery is surfaced as a non-blocking banner first so the room list stays
   // visible; the modal key dialog only opens when the user chooses to enter it.
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  // Interactive device verification (SAS). The service exists for the whole
+  // client lifetime — the FFI drops incoming requests when no controller is
+  // registered, so it cannot be created lazily by the dialog.
+  const [verifySvc, setVerifySvc] = useState<VerificationService | null>(null);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  // A pending incoming request (from another of the user's devices). Kept
+  // separate from verifyOpen: the dialog shows an explicit accept step for it.
+  const [incomingVerify, setIncomingVerify] = useState<IncomingVerificationRequest | null>(null);
+  // Mirror of "a crypto dialog is on screen" for the incoming-request callback
+  // (which lives in an effect and must not read stale closure state). An
+  // incoming request must NEVER displace an open dialog — swapping the modal
+  // under the user's cursor turns a reflexive click into consent.
+  const cryptoModalBusyRef = useRef(false);
+  cryptoModalBusyRef.current = verifyOpen || recoveryOpen;
   const [session, setSession] = useState<string>("");
   // Guards against a second login run while one is already in flight. A repeated
   // click would build a second client against the same IndexedDB store while the
@@ -172,7 +312,19 @@ export function App() {
     total: 0,
     loaded: 0,
   });
-  const [widget, setWidget] = useState<{ ffi: Ffi; room: RoomInterface; widgetId: string; url: string; initAfterContentLoad: boolean } | null>(null);
+  // Multiple widgets can be open at once (one per room·widget), shown one at a
+  // time behind a tab strip. Keeping them all mounted (hidden, not unmounted)
+  // keeps each pump/iframe alive so switching tabs doesn't re-handshake.
+  const [openWidgets, setOpenWidgets] = useState<OpenWidgetState[]>([]);
+  const [activeWidgetKey, setActiveWidgetKey] = useState<string | null>(null);
+  // While a widget is being opened: what we're waiting on, so the user always
+  // sees progress instead of a frozen page (sync start / room wait / handshake).
+  const [opening, setOpening] = useState<{ roomId: string; phase: string } | null>(null);
+  const activeOpenWidget = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
+  // (assigned every render — see cryptoModalBusyRef above)
+  // Help + settings dialogs (topbar).
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // Primary entry: a widget URL (+ optional room) handed in via the URL, loaded
   // as soon as the session is ready. Also drivable from the in-app quick form.
   const [pendingWidget, setPendingWidget] = useState<WidgetDeepLink | null>(() =>
@@ -182,11 +334,15 @@ export function App() {
   const [quickRoom, setQuickRoom] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
 
-  // TEST-ONLY restore path (ADR 0008 keeps production QR-only).
+  // TEST-ONLY restore path (ADR 0008 keeps production QR-only). Build-gated —
+  // see isRestoreUrl.
   useEffect(() => {
     if (bindings !== "ready") return;
-    const p = new URLSearchParams(window.location.hash.slice(1));
-    if (!p.get("restore")) return;
+    // Even the test path respects the single-active-tab lock — a blocked tab
+    // must never run a second token-rotating client behind the takeover screen.
+    if (tabLockState !== "active") return;
+    const p = RESTORE_PARAMS;
+    if (!p) return;
     (async () => {
       const userId = p.get("user") ?? "";
       const deviceId = p.get("device") ?? "";
@@ -194,7 +350,7 @@ export function App() {
         accessToken: p.get("token") ?? "",
         userId,
         deviceId,
-        homeserverUrl: HOMESERVER,
+        homeserverUrl: (await discoverHomeserver(getHomeserver())).baseUrl,
       });
       setSession(String((await c.userId?.()) ?? userId));
       // Persist so a subsequent reload (without the #restore hash) exercises the
@@ -209,14 +365,18 @@ export function App() {
         await startSync(c);
         const room = await getRoomWhenReady(c, roomId);
         const widgetId = "m1-widget";
-        const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: HOMESERVER });
+        const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: sessionHomeserver });
         const url = `${resolved}&parentUrl=${encodeURIComponent(cleanParentUrl())}`;
-        // Honor the widget's declared waitForIframeLoad (toolkit widgets = false).
-        const initAfterContentLoad = p.get("waitForIframeLoad") !== "false";
-        setWidget({ ffi, room, widgetId, url, initAfterContentLoad });
+        const waitForIframeLoad = p.get("waitForIframeLoad") !== "false";
+        const key = `${roomId}::${widgetId}`;
+        setOpenWidgets([
+          { key, ffi, room, roomId, widgetId, url, rawUrl: widgetUrl, name: roomId, waitForIframeLoad },
+        ]);
+        setActiveWidgetKey(key);
       }
     })().catch((e) => setError(String((e as Error)?.stack ?? e)));
-  }, [bindings]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bindings, tabLockState]);
 
   // Restore a persisted session on startup so a reload keeps the user signed in
   // (G1). Skips the TEST-ONLY #restore path (it builds its own client) and any
@@ -224,6 +384,13 @@ export function App() {
   // shows only when there is genuinely no session to restore.
   useEffect(() => {
     if (bindings !== "ready") return;
+    // Only the active tab builds a client (see the tab-lock effect); while the
+    // lock outcome is pending we keep `restoring` up so the login card doesn't
+    // flash, and a blocked tab never restores at all.
+    if (tabLockState !== "active") {
+      if (tabLockState === "blocked") setRestoring(false);
+      return;
+    }
     if (isRestoreUrl() || client || !hasPersistedSession()) {
       setRestoring(false);
       return;
@@ -237,14 +404,23 @@ export function App() {
         setClient(c);
         // A restored SSO session may still be an unverified device that can't
         // decrypt E2EE — re-surface the recovery banner unless dismissed here.
-        try {
-          const dev = c.deviceId?.() ?? "";
-          if (!isDeviceUsable(readEncryptionStatus(getEncryption(c))) && !isRecoveryDismissed(dev)) {
-            setShowRecovery(true);
+        // The state read is only meaningful AFTER the SDK's E2EE init task
+        // (network-bound): a synchronous read right after restoreSession says
+        // "unknown" even for fully verified (QR) sessions and pinned a false
+        // banner on them.
+        void (async () => {
+          try {
+            const enc = getEncryption(c);
+            await waitForE2eeInit(enc);
+            if (cancelled) return;
+            const dev = c.deviceId?.() ?? "";
+            if (!isDeviceUsable(readEncryptionStatus(enc)) && !isRecoveryDismissed(dev)) {
+              setShowRecovery(true);
+            }
+          } catch {
+            /* recovery gating is best-effort */
           }
-        } catch {
-          /* recovery gating is best-effort */
-        }
+        })();
       }
       setRestoring(false);
     })().catch(() => {
@@ -254,21 +430,87 @@ export function App() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bindings]);
+  }, [bindings, tabLockState]);
+
+  // Clear the recovery banner the moment this device reads verified — from
+  // recovery, SAS, or any out-of-band verification. Without this the banner
+  // could only be cleared by walking the dialog.
+  useEffect(() => {
+    if (!client) return;
+    let handle: { cancel(): void } | null = null;
+    try {
+      handle = onVerificationChange(getEncryption(client), (v) => {
+        if (v === "verified") setShowRecovery(false);
+      });
+    } catch {
+      /* best-effort */
+    }
+    return () => handle?.cancel();
+  }, [client]);
+
+  // Stand up the verification service as soon as a client + user id exist —
+  // incoming `m.key.verification.request`s that arrive while no controller is
+  // registered are dropped by the SDK, so this must not wait for a dialog.
+  // Failure is non-fatal (e.g. an account with no cross-signing identity yet):
+  // the recovery dialog then simply doesn't offer the device path.
+  useEffect(() => {
+    if (!client || !session) return;
+    let cancelled = false;
+    let svc: VerificationService | null = null;
+    createVerificationService(client, session)
+      .then((s) => {
+        if (cancelled) {
+          s.dispose();
+          return;
+        }
+        svc = s;
+        s.onIncomingRequest = (req) => {
+          // Drop requests while a crypto dialog is open or a flow is active —
+          // never swap the modal under the user (a hostile co-session could
+          // time a request to steal a reflexive click), never abandon a
+          // running flow. The sender can simply re-request.
+          const phase = s.currentPhase;
+          const flowActive = phase !== "idle" && phase !== "verified" && phase !== "cancelled" && phase !== "failed";
+          if (cryptoModalBusyRef.current || flowActive) {
+            console.warn("[verify] ignoring incoming verification request while busy");
+            return;
+          }
+          setIncomingVerify(req);
+          setVerifyOpen(true);
+        };
+        setVerifySvc(s);
+      })
+      .catch((e) => {
+        console.warn("[verify] verification service unavailable:", String((e as Error)?.message ?? e));
+      });
+    return () => {
+      cancelled = true;
+      svc?.dispose();
+      setVerifySvc(null);
+      setVerifyOpen(false);
+      setIncomingVerify(null);
+    };
+  }, [client, session]);
 
   const login = async () => {
-    if (loggingIn) return;
+    // Only the active tab may build a client (token-rotation single-writer).
+    if (loggingIn || tabLockState !== "active") return;
     setLoggingIn(true);
     setError("");
     setUserCode("");
+    let c: any = null;
     try {
+      const hs = (await resolveHomeserver()).baseUrl;
+      setHomeserver(homeserverInput);
       // Start each QR login from a clean crypto store — otherwise a stale Olm
       // account makes `activate(.., Some(account))` fail with MismatchedAccount
       // (surfaced as the opaque HumanQrLoginError.Unknown). See wipeMatrixStores.
       await wipeMatrixStores();
-      // Replacing any previous identity — drop its persisted session too.
+      // Replacing any previous identity — drop its persisted session too, and
+      // its cached room list (must never be shown to the next account).
       clearPersistedSession();
-      const c = await buildClient(HOMESERVER);
+      clearRoomsCache();
+      c = await buildClient(hs);
       await startQrLogin(
         c,
         {
@@ -300,6 +542,15 @@ export function App() {
       // eslint-disable-next-line no-console
       console.error("QR login failed:", e);
       setError(formatLoginError(e));
+      // Free the half-built client: its open IndexedDB handles would make the
+      // NEXT login's wipeMatrixStores resolve on `onblocked` without deleting
+      // anything, reproducing the MismatchedAccount failure forever.
+      try {
+        (c as { destroy?: () => void })?.destroy?.();
+        (c as { uniffiDestroy?: () => void })?.uniffiDestroy?.();
+      } catch {
+        /* already freed */
+      }
     } finally {
       setLoggingIn(false);
     }
@@ -309,17 +560,20 @@ export function App() {
   // fresh, unverified device with no cross-signing/backup secrets, so we gate the
   // recovery dialog afterwards when the device can't yet decrypt E2EE.
   const loginSso = async () => {
-    if (loggingIn) return;
+    if (loggingIn || tabLockState !== "active") return;
     setLoggingIn(true);
     setError("");
     setUserCode("");
     try {
+      const hs = (await resolveHomeserver()).baseUrl;
+      setHomeserver(homeserverInput);
       // loginWithOidcPopup starts from a clean store + cleared session itself.
       const c = await loginWithOidcPopup({
         clientName: "Marcade",
         redirectUri: `${window.location.origin}/callback`,
         clientUri:
           window.location.protocol === "https:" ? window.location.origin : "https://marcade.app",
+        homeserverUrl: hs,
       });
       await persistSession(c);
       setSession(String((await c.userId?.()) ?? ""));
@@ -360,6 +614,58 @@ export function App() {
     void consumeWipeOnBoot();
   }, []);
 
+  // Become (or fail to become) the active tab. The OIDC popup is excluded — it
+  // only posts its callback URL back to the opener and closes. If another tab
+  // steals the lock later, reload: the fresh page fails to reacquire and lands
+  // on the takeover screen — crucially WITHOUT a live SDK client that would
+  // keep rotating the (single-use) refresh token behind the active tab's back.
+  useEffect(() => {
+    if (oidcPopup) return;
+    let disposed = false;
+    void acquireTabLock(() => window.location.reload()).then((r) => {
+      if (!disposed) setTabLockState(r.state === "blocked" ? "blocked" : "active");
+    });
+    return () => {
+      disposed = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A dead session (typically: MAS refused the refresh token — revoked, or
+  // rotated away by another client) → explicit re-login prompt. Soft logout
+  // keeps the device + E2EE identity server-side, so we must NOT wipe the
+  // crypto store for it; the hard case only clears the token snapshot (the
+  // login flows manage their own store wipes).
+  const onSessionDead = useCallback((soft: boolean) => {
+    if (!soft) clearPersistedSession();
+    setAuthExpired({ soft });
+  }, []);
+
+  // Register the SDK-level auth-error listener for every client we adopt
+  // (QR, SSO, restore, #restore) — attachAuthErrorDelegate dedupes per client,
+  // so StrictMode's double effect run is harmless.
+  useEffect(() => {
+    if (!client) return;
+    attachAuthErrorDelegate(client, onSessionDead);
+  }, [client, onSessionDead]);
+
+  // Route errors from CS-API calls: the csFetch session-expired sentinel turns
+  // into the re-login prompt (backstop for the delegate above); everything else
+  // stays a plain error message.
+  const surfaceError = useCallback(
+    (e: unknown) => {
+      // Typed check, NOT a message-substring match: server response bodies get
+      // interpolated into other errors, so matching prose would let a hostile
+      // response force clearPersistedSession (security review, 2026-09-02).
+      if (isAuthExpiredError(e)) {
+        onSessionDead(false);
+      } else {
+        setError(String((e as Error)?.message ?? e));
+      }
+    },
+    [onSessionDead],
+  );
+
   // Sign out (issue #6): revoke the session server-side (best-effort, so the
   // device is dropped and doesn't count toward the MAS device limit), forget the
   // persisted session + recovery flag, then reload with a deferred store wipe.
@@ -375,6 +681,8 @@ export function App() {
     }
     clearPersistedSession();
     clearRecoveryDismissed();
+    // The cached room list is account data — it must not survive a sign-out.
+    clearRoomsCache();
     requestWipeOnBoot();
     window.location.reload();
   }, [client]);
@@ -385,28 +693,62 @@ export function App() {
   // opened. One filtered `/sync` gets every room's name + widgets at once; on a
   // server that rejects the filter we fall back to the per-room scan.
   const roomsLoadStarted = useRef(false);
+  // True while the list on screen is the persisted cache of a previous scan
+  // (stale-while-revalidate): partial progress from the running scan must not
+  // REPLACE it (a full cached list shrinking to 5 streamed rooms reads as data
+  // loss) — only the completed result does.
+  const roomsFromCache = useRef(false);
+  // Abortable: a re-run (or unmount) cancels the previous multi-minute scan so
+  // it can't keep hammering the server or setState after teardown.
+  const roomsAbort = useRef<AbortController | null>(null);
   const refreshRooms = useCallback(async () => {
     if (!client || !sessionInfo) return;
     roomsLoadStarted.current = true;
+    roomsAbort.current?.abort();
+    const ac = new AbortController();
+    roomsAbort.current = ac;
     setRoomsLoading(true);
     setRoomsProgress({ total: 0, loaded: 0 });
+    // Persist what the scan has so far (throttled) so even an interrupted scan
+    // leaves the next boot something to show; the completed list writes forced.
+    const saveCache = createThrottledRoomsSaver(sessionInfo.userId);
     const onProgress = (p: { total: number; loaded: number; rooms: RoomSummary[] }) => {
-      setRooms(p.rooms);
+      if (ac.signal.aborted) return;
+      if (!roomsFromCache.current) setRooms(p.rooms);
       setRoomsProgress({ total: p.total, loaded: p.loaded });
+      if (p.rooms.length > 0) saveCache(p.rooms);
     };
     try {
+      let fresh: RoomSummary[];
       try {
-        setRooms(await listRoomsViaSync(sessionInfo, onProgress));
-      } catch {
+        fresh = await listRoomsViaSync(sessionInfo, onProgress, ac.signal);
+      } catch (e) {
+        if (ac.signal.aborted) return;
         // Filtered /sync unsupported/failed — fall back to the per-room scan.
-        await listRooms(sessionInfo, onProgress);
+        console.debug("[rooms] sync scan failed, falling back:", e);
+        fresh = await listRooms(sessionInfo, onProgress, ac.signal);
+      }
+      if (!ac.signal.aborted) {
+        roomsFromCache.current = false; // the fresh scan supersedes the cache
+        setRooms(fresh);
+        saveCache(fresh, true);
       }
     } catch (e) {
-      setError(String((e as Error)?.message ?? e));
+      if (!ac.signal.aborted) surfaceError(e);
     } finally {
-      setRoomsLoading(false);
+      if (!ac.signal.aborted || roomsAbort.current === ac) setRoomsLoading(false);
     }
-  }, [client, sessionInfo]);
+  }, [client, sessionInfo, surfaceError]);
+
+  // MSC4143 transport discovery for call widgets (Element Call) — answered at
+  // the pump level because the vendored rust machine predates upstream #6791.
+  const rtcTransports = useCallback(
+    () => (sessionInfo ? getRtcTransports(sessionInfo) : Promise.resolve([])),
+    [sessionInfo],
+  );
+
+  // Cancel any in-flight room scan on unmount.
+  useEffect(() => () => roomsAbort.current?.abort(), []);
 
   // Critical path: as soon as we have a client, resolve the session and start
   // sync (needed for decryption + the widget driver). Room listing is NOT done
@@ -415,15 +757,33 @@ export function App() {
     if (!client) return;
     let cancelled = false;
     (async () => {
-      const info = await getSessionInfo(client, HOMESERVER);
+      const info = await getSessionInfo(client, sessionHomeserver);
       if (cancelled) return;
       setSessionInfo(info);
       void startSync(client).catch(() => {});
-    })().catch((e) => setError(String((e as Error)?.message ?? e)));
+      // The auth-death sentinel most likely fires HERE (first csFetch on a
+      // stale restored session) — route through surfaceError so it becomes the
+      // re-login modal even if the SDK delegate failed to attach.
+    })().catch(surfaceError);
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, surfaceError]);
+
+  // Stale-while-revalidate: as soon as the session's userId is known, show the
+  // previous scan's cached room list (same user ONLY — loadRoomsCache clears a
+  // mismatched cache itself) while the real scan runs/awaits the Rooms tab.
+  // Never overwrites rooms that a scan already delivered.
+  useEffect(() => {
+    // roomsLoadStarted also covers "a scan already put live data on screen".
+    if (!sessionInfo || roomsLoadStarted.current) return;
+    const cached = loadRoomsCache(sessionInfo.userId);
+    if (cached && cached.length > 0) {
+      roomsFromCache.current = true;
+      setRooms(cached);
+      setRoomsProgress({ total: cached.length, loaded: cached.length });
+    }
+  }, [sessionInfo]);
 
   // Lazily load rooms the first time the Rooms tab is opened (deferred unit).
   useEffect(() => {
@@ -432,38 +792,109 @@ export function App() {
     }
   }, [tab, sessionInfo, refreshRooms]);
 
-  // Open a discovered widget from a room through the driver.
+  // Open a discovered widget from a room through the driver. Multiple widgets
+  // can be open at once; re-opening an already-open one just activates its tab.
   const openWidget = useCallback(
     async (roomId: string, w: DiscoveredWidget) => {
       if (!client || !sessionInfo) return;
       setError("");
+      const key = `${roomId}::${w.widgetId}`;
+      // Already open → just switch to its tab, no re-handshake.
+      if (openWidgets.some((o) => o.key === key)) {
+        setActiveWidgetKey(key);
+        return;
+      }
       try {
-        const ffi = await loadFfi();
-        await startSync(client).catch(() => {});
-        const room = await getRoomWhenReady(client, roomId);
+        setOpening({ roomId, phase: "Loading engine + starting sync…" });
+        // Independent work in parallel: WASM/FFI load alongside sync + room wait.
+        const [ffi, room] = await Promise.all([
+          loadFfi(),
+          (async () => {
+            await startSync(client).catch(() => {});
+            setOpening({
+              roomId,
+              phase: "Waiting for the room to sync… (large accounts can take up to 30s)",
+            });
+            return getRoomWhenReady(client, roomId);
+          })(),
+        ]);
+        setOpening({ roomId, phase: "Launching the widget…" });
         const resolved = resolveWidgetUrl(w.rawUrl, {
           widgetId: w.widgetId,
           userId: sessionInfo.userId,
           roomId,
           deviceId: sessionInfo.deviceId,
-          baseUrl: HOMESERVER,
+          baseUrl: sessionHomeserver,
           clientTheme: "dark",
         });
-        // Append widgetId + parentUrl to the query (parity with Element). The
-        // matrix-widget-toolkit reads BOTH only from window.location.search, so
-        // the widget URL must carry them as query params (a query-form template,
-        // not a `#/?…` hash one). Use `?` when the URL has no query yet, else `&`.
-        const sep = resolved.includes("?") ? "&" : "?";
-        const url =
-          `${resolved}${sep}widgetId=${encodeURIComponent(w.widgetId)}` +
-          `&parentUrl=${encodeURIComponent(cleanParentUrl())}`;
-        setWidget({ ffi, room, widgetId: w.widgetId, url, initAfterContentLoad: w.waitForIframeLoad });
+        // Refuse dangerous URLs before they reach an iframe src (javascript:,
+        // data:, same-origin — the sandbox has allow-same-origin).
+        const problem = widgetUrlProblem(resolved);
+        if (problem) throw new Error(problem);
+        // Append widgetId + parentUrl to the QUERY (parity with Element). The
+        // matrix-widget-toolkit reads BOTH only from window.location.search — and
+        // for hash-routed widgets (`…/#/?theme=…`) a naive "does it contain ?"
+        // check would append them into the FRAGMENT where the toolkit never
+        // looks. Use a URL object so searchParams land before the hash.
+        const u = new URL(resolved);
+        u.searchParams.set("widgetId", w.widgetId);
+        u.searchParams.set("parentUrl", cleanParentUrl());
+        const url = u.toString();
+        const name = rooms.find((r) => r.id === roomId)?.name || w.name || roomId;
+        setOpenWidgets((prev) =>
+          prev.some((o) => o.key === key)
+            ? prev
+            : [
+                ...prev,
+                {
+                  key,
+                  ffi,
+                  room,
+                  roomId,
+                  widgetId: w.widgetId,
+                  url,
+                  rawUrl: w.rawUrl,
+                  name,
+                  avatarUrl: w.avatarUrl,
+                  waitForIframeLoad: w.waitForIframeLoad,
+                },
+              ],
+        );
+        setActiveWidgetKey(key);
       } catch (e) {
-        setError(String((e as Error)?.message ?? e));
+        surfaceError(e);
+      } finally {
+        setOpening(null);
       }
     },
-    [client, sessionInfo],
+    [client, sessionInfo, rooms, openWidgets, surfaceError],
   );
+
+  // Close one widget tab (its RoomWidget unmounts, which disposes the pump).
+  const closeWidgetTab = useCallback((key: string) => {
+    setOpenWidgets((prev) => {
+      const next = prev.filter((o) => o.key !== key);
+      setActiveWidgetKey((cur) => (cur === key ? (next[next.length - 1]?.key ?? null) : cur));
+      return next;
+    });
+  }, []);
+
+  // Keep the address bar in sync with the ACTIVE widget: the URL always is the
+  // shareable deep-link for what's on screen (`?widget=…&room=…`), and reverts
+  // to the plain path when no widget view is shown. replaceState: no history spam.
+  useEffect(() => {
+    try {
+      const active = openWidgets.find((o) => o.key === activeWidgetKey);
+      if (active) {
+        const q = new URLSearchParams({ widget: active.rawUrl, room: active.roomId });
+        window.history.replaceState(null, "", `${window.location.pathname}?${q.toString()}`);
+      } else {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    } catch {
+      /* URL cosmetics only */
+    }
+  }, [activeWidgetKey, openWidgets]);
 
   // The core flow: place a widget (given by URL) into a room and render it. The
   // target room comes from the link; when absent we create a fresh room so the
@@ -475,39 +906,55 @@ export function App() {
       setError("");
       setQuickBusy(true);
       try {
+        // Validate BEFORE any side effect (a bad link must not create a room):
+        // https-only, and never our own origin (the iframe runs with
+        // allow-same-origin — a same-origin widget could read session tokens).
+        const problem = widgetUrlProblem(rawUrl.trim());
+        if (problem) throw new Error(problem);
+        // A bare hosted-bundle URL (deep-link/quick-load) gets the toolkit's
+        // parameter template appended, matching Apps-tab installs — otherwise the
+        // resolved iframe URL lacks the matrix_* params and the widget rejects it.
+        const templatedUrl = ensureWidgetTemplate(rawUrl.trim());
         const target = roomId?.trim() || (await createRoom(sessionInfo, "Widget"));
-        const app: WidgetApp = {
-          id: "url",
-          name: "Widget",
-          tagline: "",
-          category: "Utility",
-          emoji: "🔧",
-          url: "",
-          type: "m.custom",
-          custom: true,
-        };
-        await addWidgetToRoom(sessionInfo, target, app, rawUrl);
-        const widgets = await fetchRoomWidgets(sessionInfo, target);
-        const w = widgets[widgets.length - 1];
+        // Reuse an already-installed widget with the SAME url — the address bar
+        // doubles as the deep-link now, so reloading/sharing it must reopen the
+        // existing widget, not stack a duplicate state event per visit.
+        let w = (await fetchRoomWidgets(sessionInfo, target)).find(
+          (x) => x.rawUrl === templatedUrl,
+        );
+        if (!w) {
+          const app: WidgetApp = {
+            id: "url",
+            name: "Widget",
+            tagline: "",
+            category: "Utility",
+            emoji: "🔧",
+            url: "",
+            type: "m.custom",
+            custom: true,
+          };
+          // addWidgetToRoom returns the widget it wrote — no state re-fetch.
+          w = await addWidgetToRoom(sessionInfo, target, app, templatedUrl);
+        }
         if (w) await openWidget(target, w);
         setTab("rooms");
       } catch (e) {
-        setError(String((e as Error)?.message ?? e));
+        surfaceError(e);
       } finally {
         setQuickBusy(false);
       }
     },
-    [client, sessionInfo, openWidget],
+    [client, sessionInfo, openWidget, surfaceError],
   );
 
-  // Fire a pending deep-link widget once the session is ready (immediately on a
-  // restored session; right after login otherwise). Runs once.
-  useEffect(() => {
-    if (pendingWidget && client && sessionInfo) {
-      const dl = pendingWidget;
-      setPendingWidget(null);
-      void loadWidgetByUrl(dl.url, dl.roomId);
-    }
+  // A pending deep-link widget is CONFIRMED by the user before anything runs:
+  // loadWidgetByUrl writes to the account (creates a room, installs a widget
+  // state event), and a bare link click must not be able to do that silently.
+  const confirmPendingWidget = useCallback(() => {
+    if (!pendingWidget || !client || !sessionInfo) return;
+    const dl = pendingWidget;
+    setPendingWidget(null);
+    void loadWidgetByUrl(dl.url, dl.roomId);
   }, [pendingWidget, client, sessionInfo, loadWidgetByUrl]);
 
   const handleSubmitCode = useCallback(async () => {
@@ -564,6 +1011,38 @@ export function App() {
 
       {bindings === "ready" ? (
         <div>
+          <label className="mc-hs-row">
+            <span className="mc-block-label">Homeserver</span>
+            <input
+              className="mc-hs-input"
+              data-testid="homeserver-input"
+              value={homeserverInput}
+              onChange={(e) => {
+                setHomeserverInput(e.target.value);
+                setHsStatus(null);
+              }}
+              onBlur={() => {
+                if (homeserverInput.trim()) void resolveHomeserver().catch(() => {});
+              }}
+              disabled={loggingIn || !!qrImage}
+              spellCheck={false}
+              autoCapitalize="none"
+              inputMode="url"
+              placeholder="example.org"
+            />
+            {hsStatus ? (
+              <span
+                className={`mc-hs-status${hsStatus.kind === "error" ? " mc-hs-status-error" : ""}`}
+                data-testid="homeserver-status"
+              >
+                {hsStatus.text}
+              </span>
+            ) : loginHomeserver && loginHomeserver !== `https://${homeserverInput.trim()}` ? (
+              <span className="mc-hs-status" data-testid="homeserver-status">
+                {loginHomeserver}
+              </span>
+            ) : null}
+          </label>
           <button
             type="button"
             className="mc-btn mc-btn-primary"
@@ -661,6 +1140,42 @@ export function App() {
     );
   }
 
+  // Another tab is the active Marcade tab (see tabLock.ts) — running a second
+  // client here would race token refreshes and sign both tabs out.
+  if (tabLockState === "blocked") {
+    return (
+      <main className="mc-app">
+        <div className="mc-card mc-login" data-testid="tablock-blocked">
+          <h2>Marcade is open in another tab</h2>
+          <p className="mc-muted">
+            Only one tab can run Marcade at a time — a second one would sign the
+            other out mid-session. Close this tab, or take the session over here.
+          </p>
+          <button
+            type="button"
+            className="mc-btn"
+            data-testid="tablock-takeover"
+            disabled={takingOver}
+            onClick={() => {
+              if (takingOver) return;
+              setTakingOver(true);
+              // Entering "active" re-runs the restore effect; raise `restoring`
+              // FIRST so the interactive login card can't flash (and be clicked
+              // — a QR login mid-restore wipes stores under the live client)
+              // while restorePersistedSession is in flight.
+              if (hasPersistedSession()) setRestoring(true);
+              void stealTabLock(() => window.location.reload()).then((r) => {
+                if (r.state !== "blocked") setTabLockState("active");
+              });
+            }}
+          >
+            {takingOver ? "Taking over…" : "Use Marcade in this tab"}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="mc-app">
       <header className="mc-topbar">
@@ -674,9 +1189,14 @@ export function App() {
             <button
               key={t.id}
               type="button"
-              className={`mc-tabbtn ${tab === t.id ? "is-active" : ""}`}
+              className={`mc-tabbtn ${tab === t.id && !activeWidgetKey ? "is-active" : ""}`}
               data-testid={`tab-${t.id}`}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                // Navigating leaves the widget view but keeps widgets open (tabs).
+                setActiveWidgetKey(null);
+                setError(""); // stale errors must not leak into the next view
+                setTab(t.id);
+              }}
             >
               {t.label}
             </button>
@@ -688,25 +1208,167 @@ export function App() {
           <span className="mc-bindings" data-testid="bindings-status">
             {bindingsLabel}
           </span>
+          <button
+            type="button"
+            className="mc-iconbtn"
+            title="Help"
+            aria-label="Help"
+            data-testid="help-open"
+            onClick={() => setHelpOpen(true)}
+          >
+            ?
+          </button>
+          <button
+            type="button"
+            className="mc-iconbtn"
+            title="Settings"
+            aria-label="Settings"
+            data-testid="settings-open"
+            onClick={() => setSettingsOpen(true)}
+          >
+            ⚙
+          </button>
           {session && (
-            <>
-              <span className="mc-user" title={session} data-testid="session-user">
-                {session}
-              </span>
-              <button
-                type="button"
-                className="mc-btn mc-btn-secondary mc-btn-inline"
-                data-testid="logout"
-                onClick={() => void logout()}
-              >
-                Sign out
-              </button>
-            </>
+            <span className="mc-user" title={session} data-testid="session-user">
+              {session}
+            </span>
           )}
         </div>
       </header>
 
+      {authExpired && (
+        // Dead session (revoked/expired refresh token): a deliberate, explicit
+        // re-login prompt — the one thing the old "red error blob" flow never
+        // offered. No scrim-click dismiss: the session will not come back.
+        <div className="mc-modal-scrim">
+          <div
+            className="mc-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Session expired"
+            data-testid="session-expired"
+          >
+            <div className="mc-modal-head">
+              <h2 className="mc-modal-title">Session expired</h2>
+            </div>
+            <p className="mc-muted">
+              {authExpired.soft
+                ? "The server signed this device out. Please sign in again to continue."
+                : "Your sign-in is no longer valid — it may have expired after a long offline stretch, or been revoked. Please sign in again."}
+            </p>
+            <div className="mc-modal-actions">
+              <button
+                type="button"
+                className="mc-btn"
+                data-testid="session-expired-relogin"
+                onClick={() => {
+                  // Token snapshot is already cleared for the hard case; the
+                  // reload lands on the login card. The crypto store stays —
+                  // QR/SSO login wipe it themselves when they need to.
+                  clearPersistedSession();
+                  window.location.reload();
+                }}
+              >
+                Sign in again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeWidgetKey || opening ? (
+        <section className="mc-widget-view" data-testid="widget-host">
+          <div className="mc-widget-bar">
+            <button
+              type="button"
+              className="mc-btn mc-btn-secondary mc-btn-inline"
+              data-testid="widget-close"
+              onClick={() => setActiveWidgetKey(null)}
+            >
+              ← Rooms
+            </button>
+            <div className="mc-wtabs" role="tablist" aria-label="Open widgets">
+              {openWidgets.map((o) => (
+                <span key={o.key} className={`mc-wtab ${o.key === activeWidgetKey ? "is-active" : ""}`}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={o.key === activeWidgetKey}
+                    className="mc-wtab-btn"
+                    title={o.roomId}
+                    onClick={() => setActiveWidgetKey(o.key)}
+                  >
+                    {/* Widget icon: avatar → origin favicon → glyph (never breaks layout). */}
+                    <WidgetIcon sources={widgetIconSources(o, sessionHomeserver)} size={16} />
+                    {o.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="mc-wtab-x"
+                    aria-label={`Close ${o.name}`}
+                    title="Close"
+                    onClick={() => closeWidgetTab(o.key)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            {activeOpenWidget && (
+              <a
+                className="mc-widget-link"
+                href={`https://matrix.to/#/${encodeURIComponent(activeOpenWidget.roomId)}`}
+                target="_blank"
+                rel="noreferrer"
+                title="Open this room in a Matrix client (matrix.to)"
+                data-testid="widget-room-link"
+              >
+                {activeOpenWidget.roomId} ↗
+              </a>
+            )}
+            {error && <span className="mc-widget-err">{error}</span>}
+          </div>
+          <div className="mc-widget-frame">
+            {opening && (
+              <div className="mc-opening" data-testid="widget-opening">
+                <span className="mc-spinner" aria-hidden="true" />
+                <div>
+                  <div className="mc-opening-title">Opening widget…</div>
+                  <div className="mc-opening-phase">{opening.phase}</div>
+                </div>
+              </div>
+            )}
+            {openWidgets.map((o) => (
+              <div
+                key={o.key}
+                className="mc-widget-slot"
+                style={{ display: o.key === activeWidgetKey && !opening ? "flex" : "none" }}
+              >
+                <RoomWidget
+                  ffi={o.ffi}
+                  room={o.room}
+                  widgetId={o.widgetId}
+                  resolvedUrl={o.url}
+                  waitForIframeLoad={o.waitForIframeLoad}
+                  rtcTransports={rtcTransports}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : (
       <div className="mc-body">
+        {openWidgets.length > 0 && (
+          <button
+            type="button"
+            className="mc-widgets-return"
+            data-testid="widgets-return"
+            onClick={() => setActiveWidgetKey(openWidgets[openWidgets.length - 1]!.key)}
+          >
+            🧩 {openWidgets.length} widget{openWidgets.length === 1 ? "" : "s"} open — return
+          </button>
+        )}
+
         {client && (
           <div
             className="mc-card"
@@ -748,6 +1410,55 @@ export function App() {
           </div>
         )}
 
+        {pendingWidget && client && sessionInfo && (
+          // A consent prompt, so it renders as a viewport-fixed modal (the old
+          // in-flow card scrolled with the document and could sit off-screen on
+          // long pages). No scrim-click dismiss: the decision stays explicit.
+          <div className="mc-modal-scrim">
+            <div
+              className="mc-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Load widget from link"
+              data-testid="deeplink-confirm"
+            >
+              <div className="mc-modal-head">
+                <h2 className="mc-modal-title">Load this widget?</h2>
+              </div>
+              <p className="mc-muted">
+                This link wants to load the widget{" "}
+                <strong>{safeOrigin(pendingWidget.url)}</strong>{" "}
+                {pendingWidget.roomId ? (
+                  <>
+                    into room <code>{pendingWidget.roomId}</code>
+                  </>
+                ) : (
+                  "into a new room"
+                )}
+                .
+              </p>
+              <div className="mc-modal-actions">
+                <button
+                  type="button"
+                  className="mc-btn mc-btn-secondary"
+                  data-testid="deeplink-dismiss"
+                  onClick={() => setPendingWidget(null)}
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  className="mc-btn mc-btn-primary mc-btn-inline"
+                  data-testid="deeplink-load"
+                  onClick={confirmPendingWidget}
+                >
+                  Load widget
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showRecovery && client && !recoveryOpen && (
           <div
             className="mc-card"
@@ -762,7 +1473,7 @@ export function App() {
           >
             <span className="mc-dot is-missing" aria-hidden="true" />
             <span style={{ flex: 1, minWidth: "12rem" }}>
-              You signed in with SSO — this session can’t read your encrypted messages yet.
+              This session can’t read your encrypted messages yet.
             </span>
             <button
               type="button"
@@ -797,6 +1508,7 @@ export function App() {
               loading={roomsLoading}
               total={roomsProgress.total}
               loaded={roomsProgress.loaded}
+              homeserver={sessionHomeserver}
               onRefresh={refreshRooms}
               onOpen={openWidget}
             />
@@ -812,25 +1524,13 @@ export function App() {
 
         {tab === "wishes" && <WishesTab />}
 
-        {widget && (
-          <section className="mc-widget-host">
-            <RoomWidget
-              ffi={widget.ffi}
-              room={widget.room}
-              widgetId={widget.widgetId}
-              resolvedUrl={widget.url}
-              initAfterContentLoad={widget.initAfterContentLoad}
-            />
-          </section>
-        )}
-
         {error && (
           <pre className="mc-error" data-testid="bindings-error">
             {error}
           </pre>
         )}
 
-        {recoveryOpen && client && (
+        {recoveryOpen && client && !verifyOpen && (
           <RecoveryDialog
             client={client}
             onVerified={() => {
@@ -839,9 +1539,52 @@ export function App() {
               setShowRecovery(false);
             }}
             onSkip={() => setRecoveryOpen(false)}
+            onVerifyDevice={
+              verifySvc
+                ? () => {
+                    setRecoveryOpen(false);
+                    setVerifyOpen(true);
+                  }
+                : undefined
+            }
+          />
+        )}
+
+        {verifyOpen && verifySvc && (
+          <VerifyDeviceDialog
+            // Remount per attempt so the dialog's one-shot start logic reruns.
+            key={incomingVerify?.flowId ?? "outgoing"}
+            service={verifySvc}
+            incoming={incomingVerify ?? undefined}
+            onDone={() => {
+              clearRecoveryDismissed();
+              setVerifyOpen(false);
+              setIncomingVerify(null);
+              setShowRecovery(false);
+            }}
+            onClose={() => {
+              setVerifyOpen(false);
+              setIncomingVerify(null);
+            }}
           />
         )}
       </div>
+      )}
+
+      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+      {settingsOpen && (
+        <SettingsDialog
+          session={session}
+          deviceId={sessionInfo?.deviceId ?? ""}
+          homeserver={sessionHomeserver}
+          onOpenRecovery={() => {
+            setSettingsOpen(false);
+            setRecoveryOpen(true);
+          }}
+          onSignOut={() => void logout()}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </main>
   );
 }
