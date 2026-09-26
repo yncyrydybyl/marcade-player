@@ -9,7 +9,7 @@
 #   - Local ESS cluster on https://synapse.ess.test with users marcade / marcade2
 #     (password == username).
 #   - NeoBoard served (correct MIME matters — use vite preview, not http-server):
-#       cd ~/projects/element/matrix-widgets/matrix-neoboard/matrix-neoboard-widget
+#       cd ~/projects/marcade/marcade-store/matrix-widgets/matrix-neoboard/matrix-neoboard-widget
 #       yarn vite build && yarn vite preview --port 5283 --outDir build
 #   - Marcade served as a PRODUCTION build (StrictMode doesn't double-invoke there):
 #       yarn vite build && yarn vite preview --port 4173

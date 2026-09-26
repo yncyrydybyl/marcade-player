@@ -53,6 +53,7 @@ api.on("ready", async () => {
 });
 
 api.start();
-// Signal we're loaded + listening; the host (initAfterContentLoad) then sends
-// the capabilities request. Avoids the client sending capabilities too early.
+// Signal we're loaded + listening. Marcade no longer waits for this (it starts
+// negotiating on the widget's first message — see driver.ts), but the rust
+// machine still acks it, and other hosts may gate on it.
 void api.sendContentLoaded();

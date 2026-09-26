@@ -143,7 +143,8 @@ interface OpenWidgetState {
   name: string;
   /** mxc:// icon from the widget event (data.avatar_url), for the tab strip. */
   avatarUrl?: string;
-  initAfterContentLoad: boolean;
+  /** Raw `waitForIframeLoad` from the widget event — diagnostic only (driver.ts). */
+  waitForIframeLoad: boolean;
 }
 
 /**
@@ -316,11 +317,10 @@ export function App() {
         const widgetId = "m1-widget";
         const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: HOMESERVER });
         const url = `${resolved}&parentUrl=${encodeURIComponent(cleanParentUrl())}`;
-        // Honor the widget's declared waitForIframeLoad (toolkit widgets = false).
-        const initAfterContentLoad = p.get("waitForIframeLoad") !== "false";
+        const waitForIframeLoad = p.get("waitForIframeLoad") !== "false";
         const key = `${roomId}::${widgetId}`;
         setOpenWidgets([
-          { key, ffi, room, roomId, widgetId, url, rawUrl: widgetUrl, name: roomId, initAfterContentLoad },
+          { key, ffi, room, roomId, widgetId, url, rawUrl: widgetUrl, name: roomId, waitForIframeLoad },
         ]);
         setActiveWidgetKey(key);
       }
@@ -801,7 +801,7 @@ export function App() {
                   rawUrl: w.rawUrl,
                   name,
                   avatarUrl: w.avatarUrl,
-                  initAfterContentLoad: w.waitForIframeLoad,
+                  waitForIframeLoad: w.waitForIframeLoad,
                 },
               ],
         );
@@ -1262,7 +1262,7 @@ export function App() {
                   room={o.room}
                   widgetId={o.widgetId}
                   resolvedUrl={o.url}
-                  initAfterContentLoad={o.initAfterContentLoad}
+                  waitForIframeLoad={o.waitForIframeLoad}
                   rtcTransports={rtcTransports}
                 />
               </div>

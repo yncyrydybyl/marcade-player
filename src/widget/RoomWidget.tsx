@@ -72,13 +72,13 @@ export function RoomWidget(props: {
   widgetId: string;
   resolvedUrl: string;
   /**
-   * Whether to wait for the widget's `content_loaded` before sending
-   * capabilities. Must match the widget's own expectation: the widget-toolkit
-   * (Nordeck: NeoBoard/poll/…) uses `waitForIframeLoad: false` and never sends
-   * content_loaded, so waiting deadlocks the handshake. Defaults to true only
-   * for widgets that declare it (e.g. the m1 test fixture).
+   * The widget event's raw `waitForIframeLoad` flag. DIAGNOSTIC ONLY — it does
+   * not gate the handshake any more (see the `initAfterContentLoad` note in
+   * driver.ts: the flag is inverted relative to its name and wrong in the wild,
+   * so the pump always negotiates on the widget's first message instead). Shown
+   * in the debug panel because a wrong value is still worth seeing.
    */
-  initAfterContentLoad?: boolean;
+  waitForIframeLoad?: boolean;
   /** MSC4143 transport discovery for call widgets — see driver.ts rtcTransports. */
   rtcTransports?: () => Promise<unknown[]>;
 }) {
@@ -127,10 +127,6 @@ export function RoomWidget(props: {
       room: props.room,
       widgetId: props.widgetId,
       resolvedUrl: props.resolvedUrl,
-      // Honor the widget's declared waitForIframeLoad. When true the driver waits
-      // for content_loaded before sending capabilities; toolkit widgets set it
-      // false and never send content_loaded (waiting would deadlock the handshake).
-      initAfterContentLoad: props.initAfterContentLoad ?? true,
       iframe: ref.current,
       mode: "strict",
       // undecided ⇒ deny all (undefined); decided ⇒ enforce the approved subset.
@@ -163,7 +159,7 @@ export function RoomWidget(props: {
     return dispose;
     // Re-run (and remount the iframe, via `phase` key) when the decision lands so
     // the widget re-handshakes with its granted capabilities.
-  }, [props.ffi, props.room, props.widgetId, props.resolvedUrl, props.initAfterContentLoad, approved]);
+  }, [props.ffi, props.room, props.widgetId, props.resolvedUrl, approved]);
 
   // If the widget never says anything, tell the user instead of showing a void.
   useEffect(() => {
@@ -228,7 +224,10 @@ export function RoomWidget(props: {
         </dd>
         <dt>waitForIframeLoad</dt>
         <dd>
-          <code>{String(props.initAfterContentLoad ?? true)}</code>
+          <code>
+            {props.waitForIframeLoad === undefined ? "(unset)" : String(props.waitForIframeLoad)} —
+            not used for gating; capabilities are negotiated on the widget&rsquo;s first message
+          </code>
         </dd>
         <dt>consent phase</dt>
         <dd>

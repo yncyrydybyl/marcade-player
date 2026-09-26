@@ -29,7 +29,6 @@ export interface WidgetPumpOptions {
   widgetId: string;
   /** Resolved widget URL (placeholders already substituted, see template.ts). */
   resolvedUrl: string;
-  initAfterContentLoad: boolean;
   iframe: HTMLIFrameElement;
   mode: Mode;
   /**
@@ -69,7 +68,7 @@ export interface WidgetPumpOptions {
  * listeners and stops the recv loop.
  */
 export function runWidgetPump(opts: WidgetPumpOptions): () => void {
-  const { ffi, room, widgetId, resolvedUrl, initAfterContentLoad, iframe, mode } = opts;
+  const { ffi, room, widgetId, resolvedUrl, iframe, mode } = opts;
   const expectedOrigin = widgetOrigin(resolvedUrl);
 
   // Strict mode needs a real origin to validate against; without one every
@@ -80,9 +79,30 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
     return () => {};
   }
 
+  // `initAfterContentLoad: false` — ALWAYS. The rust machine reads this as "start
+  // capability negotiation immediately" (widget/machine/mod.rs: `if
+  // init_on_content_load { Vec::new() } else { negotiate_capabilities() }`), and
+  // that is the only safe setting for a real-world widget host:
+  //
+  //  - The room-state flag it used to be derived from, `waitForIframeLoad`, means
+  //    the OPPOSITE of what its name suggests (matrix-widget-api IWidget: "should
+  //    the client initiate communication right after the iframe loads (default,
+  //    true) or when the widget indicates it is ready (false)"). Marcade mapped it
+  //    through unchanged, so the common case — a widget written by ANOTHER client
+  //    (Element writes no flag at all ⇒ spec default `true`) — made us sit and wait
+  //    for a `content_loaded` the widget never sends. Handshake dead, blank iframe.
+  //  - Honoring it the other way round is no better: widgets built on
+  //    matrix-js-sdk's `createRoomWidgetClient(…, sendContentLoaded = false)` (the
+  //    hosted expenses widget) and the matrix-widget-toolkit ones never send
+  //    `content_loaded` regardless of what the state event claims.
+  //  - The race `content_loaded` exists to avoid — emitting `capabilities` before
+  //    the widget's `message` listener is attached — is already solved better here
+  //    by gating `startDriver()` on the widget's FIRST inbound message (see below).
+  //  - A widget that DOES send `content_loaded` stays correct: the machine acks it
+  //    and only re-negotiates while capabilities are still `Unset`.
   const { driver, handle } = ffi.makeWidgetDriver({
     widgetId,
-    initAfterContentLoad,
+    initAfterContentLoad: false,
     rawUrl: resolvedUrl,
   });
 
@@ -106,8 +126,8 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
   // supported" screen. Gating on the iframe `load` event is NOT enough: a cached
   // bundle fires `load` before the widget's JS runs and starts listening, so the
   // request still races ahead of the listener (only ever failing on the 2nd open,
-  // once the bundle is warm). Toolkit widgets set `waitForIframeLoad:false` and
-  // never send `content_loaded`, so we can't wait for that either.
+  // once the bundle is warm). Waiting for `content_loaded` is not an option
+  // either — most widgets never send it (see the note above the driver).
   //
   // Instead, start on the widget's FIRST inbound message. Any message proves its
   // listener is live; toolkit widgets send `supported_api_versions` as soon as

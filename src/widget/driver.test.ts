@@ -66,11 +66,10 @@ describe("runWidgetPump lifecycle", () => {
       room: {},
       widgetId: "w",
       resolvedUrl: "https://widget.example/",
-      initAfterContentLoad: false,
       iframe,
       mode: "strict",
     });
-    return { driver, handle, dispose, runSignals, fireMessage };
+    return { driver, handle, dispose, runSignals, fireMessage, ffi };
   }
 
   it("attaches the message listener immediately but defers driver.run until the widget's first message", () => {
@@ -81,6 +80,18 @@ describe("runWidgetPump lifecycle", () => {
     expect(driver.run).toHaveBeenCalledTimes(1);
     expect(runSignals[0]).toBeInstanceOf(AbortSignal);
     expect(runSignals[0]!.aborted).toBe(false);
+  });
+
+  it("never gates the handshake on content_loaded", () => {
+    // Regression: `initAfterContentLoad` used to be derived from the widget
+    // event's `waitForIframeLoad`, whose spec meaning is the inverse of its name
+    // — so an Element-written widget (flag absent ⇒ spec default true) made the
+    // machine wait for a `content_loaded` that widgets like the hosted expenses
+    // one never send, and the iframe stayed blank forever.
+    const { ffi } = startPump();
+    expect(ffi.makeWidgetDriver).toHaveBeenCalledWith(
+      expect.objectContaining({ initAfterContentLoad: false }),
+    );
   });
 
   it("starts the driver only once even if the widget sends several messages", () => {
@@ -195,7 +206,6 @@ describe("runWidgetPump MSC4515 shim", () => {
       room: {},
       widgetId: "w",
       resolvedUrl: `${WIDGET_ORIGIN}/`,
-      initAfterContentLoad: false,
       iframe,
       mode: overrides.mode ?? "strict",
       approved: overrides.approved,

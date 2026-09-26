@@ -341,12 +341,6 @@ export async function addWidgetToRoom(
   const widgetId = `marcade-${app.id}-${Date.now().toString(36)}`;
   const rawUrl = app.custom ? (overrideUrl ?? "") : app.url;
   if (!rawUrl) throw new Error("a widget URL is required");
-  // matrix-widget-toolkit widgets (Nordeck: NeoBoard/poll/…) declare
-  // waitForIframeLoad:false and never send content_loaded — waiting for it
-  // deadlocks the capability handshake. Detect them (hosted store bundles or a
-  // toolkit-style param) and store the right flag.
-  const isToolkit =
-    /\/apps\/[^/]+\/(latest|\d)/.test(rawUrl) || /[?&](widgetId|matrix_widget_id)=/.test(rawUrl);
   const content = {
     type: app.type,
     // Store the TEMPLATE ($placeholders intact), like Element does — clients
@@ -357,7 +351,15 @@ export async function addWidgetToRoom(
     url: rawUrl,
     name: app.name,
     creatorUserId: s.userId,
-    waitForIframeLoad: !isToolkit,
+    // Spec meaning (matrix-widget-api IWidget): true = the client starts talking
+    // right after the iframe loads; false = it waits for the widget's
+    // `content_loaded`. None of the widgets we host send `content_loaded` — the
+    // matrix-widget-toolkit ones don't, and matrix-js-sdk widgets built with
+    // `createRoomWidgetClient(…, sendContentLoaded = false)` don't either — so
+    // `true` is the honest value. Writing `false` (as we used to, for anything
+    // that looked like a toolkit URL) tells OTHER clients to wait for a message
+    // that never comes, which hangs the widget for them.
+    waitForIframeLoad: true,
     data: { title: app.name },
   };
   const res = await csFetch(
@@ -372,7 +374,7 @@ export async function addWidgetToRoom(
     rawUrl,
     name: app.name,
     type: app.type,
-    waitForIframeLoad: !isToolkit,
+    waitForIframeLoad: true,
     data: content.data,
   };
 }

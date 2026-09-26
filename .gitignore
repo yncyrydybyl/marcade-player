@@ -3,6 +3,8 @@ node_modules/
 
 # Build output
 dist/
+# E2E build (VITE_E2E=1): enables the #restore= token login path — never ship or commit it
+dist-e2e/
 build/
 
 # Rust / WASM build artifacts (matrix-rust-sdk fork)
