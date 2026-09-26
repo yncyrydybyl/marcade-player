@@ -393,3 +393,17 @@ add `console_error_panic_hook`) to get the exact panicking rust function; only
 then decide whether it's worth the ubrn/uniffi-0.31 migration to pull the 0.17
 fix, or whether it can be patched directly on 0.15. Alternatively defer firefox
 (chromium-first) and file the upstream issue.
+
+---
+
+## 2026-09-27 — token-restore e2e regression (`#restore` hash wiped on mount)
+
+All `#restore`-based specs (`m1-widget` ×2, `session-restore`) failed in both
+browsers with the app sitting on the login card, no error. Cause: the
+address-bar sync effect added in `4cb72b6` (`replaceState` to the bare path
+whenever no widget is open) runs on first mount, i.e. before the bindings are
+ready and the restore effect reads `window.location.hash` — by then the hash is
+gone and the effect returns early. Fix: `App.tsx` now captures the restore
+params once at module load (`RESTORE_PARAMS`), so later URL rewrites can't
+clobber them. Also: `smoke.spec.ts` asserted a "rust-sdk WASM bindings:" label
+removed in `8f795d0`; it now checks the `bindings-status` pill.

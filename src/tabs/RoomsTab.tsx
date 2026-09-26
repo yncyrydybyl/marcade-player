@@ -12,7 +12,6 @@ import type { RoomSummary } from "../matrix/api";
 import type { DiscoveredWidget } from "../widget/discovery";
 import { widgetIconSources } from "../widget/icon";
 import { WidgetIcon } from "../ui/WidgetIcon";
-import { HOMESERVER } from "../config";
 
 interface Props {
   rooms: RoomSummary[];
@@ -21,6 +20,8 @@ interface Props {
   total?: number;
   /** How many rooms have loaded so far. */
   loaded?: number;
+  /** Client API base URL of the session's homeserver (for mxc thumbnails). */
+  homeserver: string;
   onRefresh: () => void;
   onOpen: (roomId: string, widget: DiscoveredWidget) => void;
 }
@@ -54,9 +55,11 @@ function monogram(name: string): string {
 
 const RoomRow = memo(function RoomRow({
   room,
+  homeserver,
   onOpen,
 }: {
   room: RoomSummary;
+  homeserver: string;
   onOpen: Props["onOpen"];
 }) {
   return (
@@ -76,7 +79,7 @@ const RoomRow = memo(function RoomRow({
                 onClick={() => onOpen(room.id, w)}
                 title={`Open ${w.name ?? w.widgetId}`}
               >
-                <WidgetIcon sources={widgetIconSources(w, HOMESERVER)} size={16} />
+                <WidgetIcon sources={widgetIconSources(w, homeserver)} size={16} />
                 {w.name ?? w.widgetId} ↗
               </button>
             ))}
@@ -103,7 +106,7 @@ function useElapsed(active: boolean): number {
   return sec;
 }
 
-export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onOpen }: Props) {
+export function RoomsTab({ rooms, loading, total = 0, loaded = 0, homeserver, onRefresh, onOpen }: Props) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<RoomsSort>(() => loadSortPref());
   const [limit, setLimit] = useState(PAGE);
@@ -224,7 +227,7 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onO
           <h3 className="mc-group">With widgets</h3>
           <ul className="mc-list">
             {shownWith.map((r) => (
-              <RoomRow key={r.id} room={r} onOpen={onOpen} />
+              <RoomRow key={r.id} room={r} homeserver={homeserver} onOpen={onOpen} />
             ))}
           </ul>
         </>
@@ -235,7 +238,7 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, onRefresh, onO
           <h3 className="mc-group">Other rooms</h3>
           <ul className="mc-list">
             {shownRest.map((r) => (
-              <RoomRow key={r.id} room={r} onOpen={onOpen} />
+              <RoomRow key={r.id} room={r} homeserver={homeserver} onOpen={onOpen} />
             ))}
           </ul>
         </>

@@ -4,7 +4,7 @@
  * and market wishes. Signing in is the entry gate — until then the Rooms tab
  * hosts the QR login. A TEST-ONLY ?restore path bypasses the grant for e2e.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { loadFfi, type Ffi, type RoomInterface } from "./matrix/ffi";
 import {
@@ -51,7 +51,8 @@ import { widgetIconSources } from "./widget/icon";
 import { WidgetIcon } from "./ui/WidgetIcon";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
-import { HOMESERVER } from "./config";
+import { clientHomeserver, getHomeserver, setHomeserver } from "./config";
+import { discoverHomeserver, type DiscoveredHomeserver } from "./matrix/wellKnown";
 import { loginWithOidcPopup, handleOidcPopupCallback } from "./matrix/oidc";
 import {
   getEncryption,
@@ -115,9 +116,23 @@ export function formatLoginError(e: unknown): string {
  * login-CSRF vector (a crafted link could silently sign the browser into an
  * attacker's account and persist it). E2E builds opt in via VITE_E2E=1.
  */
+/**
+ * The TEST-ONLY `#restore=…` parameters, captured ONCE at module load. The
+ * address-bar sync effect rewrites the URL to the bare path as soon as the app
+ * mounts with no widget open, which used to wipe the hash before the bindings
+ * were ready and the restore effect got to read it (every token-restore e2e
+ * then sat on the login card). Reading it here, before React mounts, makes the
+ * restore immune to later URL rewrites. Build-gated as before.
+ */
+const RESTORE_PARAMS: URLSearchParams | null = (() => {
+  if (!import.meta.env.DEV && !import.meta.env.VITE_E2E) return null;
+  if (typeof window === "undefined") return null;
+  const p = new URLSearchParams(window.location.hash.slice(1));
+  return p.has("restore") ? p : null;
+})();
+
 function isRestoreUrl(): boolean {
-  if (!import.meta.env.DEV && !import.meta.env.VITE_E2E) return false;
-  return new URLSearchParams(window.location.hash.slice(1)).has("restore");
+  return RESTORE_PARAMS !== null;
 }
 
 /** A widget deep-link: `?widget=<url>&room=<roomId>` (query or hash form). */
@@ -207,7 +222,37 @@ export function App() {
   // an explicit re-login prompt instead of an eternal red error blob.
   const [authExpired, setAuthExpired] = useState<null | { soft: boolean }>(null);
 
-  // Login flow state.
+  // Login flow state. The homeserver is the user's pick on the login card
+  // (remembered per browser), seeded from the deployment default. The QR
+  // rendezvous session is created THERE, so it must be right before scanning.
+  const [homeserverInput, setHomeserverInput] = useState<string>(() => getHomeserver());
+  // Discovery result for the CURRENT input (well-known → API base URL). Cleared
+  // whenever the input changes, so a login always resolves what is in the box.
+  const [hsResolved, setHsResolved] = useState<(DiscoveredHomeserver & { input: string }) | null>(null);
+  const [hsStatus, setHsStatus] = useState<{ kind: "checking" | "error"; text: string } | null>(null);
+  const hsDiscovery = useRef<Promise<DiscoveredHomeserver> | null>(null);
+  const resolveHomeserver = useCallback(async (): Promise<DiscoveredHomeserver> => {
+    const input = homeserverInput.trim();
+    if (hsResolved && hsResolved.input === input) return hsResolved;
+    if (!hsDiscovery.current) {
+      setHsStatus({ kind: "checking", text: "Looking up homeserver…" });
+      hsDiscovery.current = discoverHomeserver(input)
+        .then((r) => {
+          setHsResolved({ ...r, input });
+          setHsStatus(null);
+          return r;
+        })
+        .catch((e: Error) => {
+          setHsStatus({ kind: "error", text: e.message });
+          throw e;
+        })
+        .finally(() => {
+          hsDiscovery.current = null;
+        });
+    }
+    return hsDiscovery.current;
+  }, [homeserverInput, hsResolved]);
+  const loginHomeserver = hsResolved && hsResolved.input === homeserverInput.trim() ? hsResolved.baseUrl : "";
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrImage, setQrImage] = useState<string>("");
   const [submitCode, setSubmitCode] = useState<((code: number) => Promise<void>) | null>(null);
@@ -219,6 +264,12 @@ export function App() {
 
   // Session + workspace state.
   const [client, setClient] = useState<any>(null);
+  // After login the client's own homeserver is authoritative (a QR grant may
+  // even have switched it to the granting account's server).
+  const sessionHomeserver = useMemo(
+    () => clientHomeserver(client, loginHomeserver),
+    [client, loginHomeserver],
+  );
   // Show the recovery/verification dialog after a non-QR login whose device can't
   // yet decrypt E2EE (ADR 0011). QR logins transfer these secrets and skip it.
   const [showRecovery, setShowRecovery] = useState(false);
@@ -290,9 +341,8 @@ export function App() {
     // Even the test path respects the single-active-tab lock — a blocked tab
     // must never run a second token-rotating client behind the takeover screen.
     if (tabLockState !== "active") return;
-    if (!isRestoreUrl()) return;
-    const p = new URLSearchParams(window.location.hash.slice(1));
-    if (!p.get("restore")) return;
+    const p = RESTORE_PARAMS;
+    if (!p) return;
     (async () => {
       const userId = p.get("user") ?? "";
       const deviceId = p.get("device") ?? "";
@@ -300,7 +350,7 @@ export function App() {
         accessToken: p.get("token") ?? "",
         userId,
         deviceId,
-        homeserverUrl: HOMESERVER,
+        homeserverUrl: (await discoverHomeserver(getHomeserver())).baseUrl,
       });
       setSession(String((await c.userId?.()) ?? userId));
       // Persist so a subsequent reload (without the #restore hash) exercises the
@@ -315,7 +365,7 @@ export function App() {
         await startSync(c);
         const room = await getRoomWhenReady(c, roomId);
         const widgetId = "m1-widget";
-        const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: HOMESERVER });
+        const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: sessionHomeserver });
         const url = `${resolved}&parentUrl=${encodeURIComponent(cleanParentUrl())}`;
         const waitForIframeLoad = p.get("waitForIframeLoad") !== "false";
         const key = `${roomId}::${widgetId}`;
@@ -450,6 +500,8 @@ export function App() {
     setUserCode("");
     let c: any = null;
     try {
+      const hs = (await resolveHomeserver()).baseUrl;
+      setHomeserver(homeserverInput);
       // Start each QR login from a clean crypto store — otherwise a stale Olm
       // account makes `activate(.., Some(account))` fail with MismatchedAccount
       // (surfaced as the opaque HumanQrLoginError.Unknown). See wipeMatrixStores.
@@ -458,7 +510,7 @@ export function App() {
       // its cached room list (must never be shown to the next account).
       clearPersistedSession();
       clearRoomsCache();
-      c = await buildClient(HOMESERVER);
+      c = await buildClient(hs);
       await startQrLogin(
         c,
         {
@@ -513,12 +565,15 @@ export function App() {
     setError("");
     setUserCode("");
     try {
+      const hs = (await resolveHomeserver()).baseUrl;
+      setHomeserver(homeserverInput);
       // loginWithOidcPopup starts from a clean store + cleared session itself.
       const c = await loginWithOidcPopup({
         clientName: "Marcade",
         redirectUri: `${window.location.origin}/callback`,
         clientUri:
           window.location.protocol === "https:" ? window.location.origin : "https://marcade.app",
+        homeserverUrl: hs,
       });
       await persistSession(c);
       setSession(String((await c.userId?.()) ?? ""));
@@ -702,7 +757,7 @@ export function App() {
     if (!client) return;
     let cancelled = false;
     (async () => {
-      const info = await getSessionInfo(client, HOMESERVER);
+      const info = await getSessionInfo(client, sessionHomeserver);
       if (cancelled) return;
       setSessionInfo(info);
       void startSync(client).catch(() => {});
@@ -769,7 +824,7 @@ export function App() {
           userId: sessionInfo.userId,
           roomId,
           deviceId: sessionInfo.deviceId,
-          baseUrl: HOMESERVER,
+          baseUrl: sessionHomeserver,
           clientTheme: "dark",
         });
         // Refuse dangerous URLs before they reach an iframe src (javascript:,
@@ -956,6 +1011,38 @@ export function App() {
 
       {bindings === "ready" ? (
         <div>
+          <label className="mc-hs-row">
+            <span className="mc-block-label">Homeserver</span>
+            <input
+              className="mc-hs-input"
+              data-testid="homeserver-input"
+              value={homeserverInput}
+              onChange={(e) => {
+                setHomeserverInput(e.target.value);
+                setHsStatus(null);
+              }}
+              onBlur={() => {
+                if (homeserverInput.trim()) void resolveHomeserver().catch(() => {});
+              }}
+              disabled={loggingIn || !!qrImage}
+              spellCheck={false}
+              autoCapitalize="none"
+              inputMode="url"
+              placeholder="example.org"
+            />
+            {hsStatus ? (
+              <span
+                className={`mc-hs-status${hsStatus.kind === "error" ? " mc-hs-status-error" : ""}`}
+                data-testid="homeserver-status"
+              >
+                {hsStatus.text}
+              </span>
+            ) : loginHomeserver && loginHomeserver !== `https://${homeserverInput.trim()}` ? (
+              <span className="mc-hs-status" data-testid="homeserver-status">
+                {loginHomeserver}
+              </span>
+            ) : null}
+          </label>
           <button
             type="button"
             className="mc-btn mc-btn-primary"
@@ -1212,7 +1299,7 @@ export function App() {
                     onClick={() => setActiveWidgetKey(o.key)}
                   >
                     {/* Widget icon: avatar → origin favicon → glyph (never breaks layout). */}
-                    <WidgetIcon sources={widgetIconSources(o, HOMESERVER)} size={16} />
+                    <WidgetIcon sources={widgetIconSources(o, sessionHomeserver)} size={16} />
                     {o.name}
                   </button>
                   <button
@@ -1421,6 +1508,7 @@ export function App() {
               loading={roomsLoading}
               total={roomsProgress.total}
               loaded={roomsProgress.loaded}
+              homeserver={sessionHomeserver}
               onRefresh={refreshRooms}
               onOpen={openWidget}
             />
@@ -1488,7 +1576,7 @@ export function App() {
         <SettingsDialog
           session={session}
           deviceId={sessionInfo?.deviceId ?? ""}
-          homeserver={HOMESERVER}
+          homeserver={sessionHomeserver}
           onOpenRecovery={() => {
             setSettingsOpen(false);
             setRecoveryOpen(true);

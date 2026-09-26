@@ -9,7 +9,8 @@ import { expect, test } from "@playwright/test";
 test("app shell renders with bindings status", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Marcade" })).toBeVisible();
-  await expect(page.getByText(/rust-sdk WASM bindings:/)).toBeVisible();
+  // The status pill in the top bar ("ready" / "checking…" / "not built yet").
+  await expect(page.getByTestId("bindings-status")).toBeVisible();
 });
 
 test("rust-sdk WASM bindings actually load in the browser", async ({ page }) => {

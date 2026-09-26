@@ -819,3 +819,41 @@ body {
   .mc-tabs { order: 3; width: 100%; margin: 0.2rem 0 0; }
   .mc-topbar-right { margin-left: auto; }
 }
+
+/* Login card: homeserver picker */
+.mc-hs-row {
+  display: block;
+  margin: 0 0 0.9rem;
+}
+.mc-hs-row .mc-block-label {
+  margin-bottom: 0.35rem;
+}
+.mc-hs-input {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem 0.8rem;
+  color: var(--text);
+  background: var(--card);
+  border: 2px solid var(--card-border);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.mc-hs-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.mc-hs-input:disabled {
+  opacity: 0.6;
+}
+.mc-hs-status {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--muted, #9aa0b4);
+  word-break: break-all;
+}
+.mc-hs-status-error {
+  color: var(--danger, #f26d78);
+}
