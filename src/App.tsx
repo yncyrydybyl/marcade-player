@@ -1113,16 +1113,23 @@ export function App() {
             </div>
           )}
 
-          {codeStatus === "sent" && (
+          {codeStatus === "sent" && !userCode && (
             <p className="mc-sent" data-testid="check-code-status">
-              Code sent — completing login…
+              Code sent — waiting for your phone…
             </p>
           )}
 
           {userCode && (
             <div className="mc-usercode" data-testid="user-code">
-              <p>Verify this code matches the one your phone shows, then approve the sign-in there:</p>
+              <p>
+                Your phone now asks for this code. Type it there, approve the sign-in, and then
+                switch straight back to Element X so it can finish:
+              </p>
               <strong className="mc-usercode-value">{userCode}</strong>
+              <p className="mc-hint">
+                The whole sign-in has to finish within about a minute of the QR appearing, or the
+                server forgets it and you’ll need to start over.
+              </p>
             </div>
           )}
         </div>
