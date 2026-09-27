@@ -507,10 +507,21 @@ const PHASE_BY_TAG: Record<string, QrPhase> = {
  * Start QR login on a built client. Resolves when login completes (Done) or
  * rejects on error. The QR to display is delivered via callbacks.onQrReady.
  */
+export interface QrLoginOptions {
+  /**
+   * Aborts a pending login. The FFI cancels the Rust future, which drops the
+   * rendezvous session; the returned promise rejects. Used by the login card to
+   * renew an unscanned QR before the server's fixed session TTL (60 s on stock
+   * Synapse) runs out — otherwise the clock starts at the click, not the scan.
+   */
+  signal?: AbortSignal;
+}
+
 export async function startQrLogin(
   client: any,
   oidc: OidcConfig,
   cb: QrLoginCallbacks,
+  opts: QrLoginOptions = {},
 ): Promise<void> {
   const handler = client.newLoginWithQrCodeHandler({
     clientName: oidc.clientName,
@@ -556,5 +567,5 @@ export async function startQrLogin(
 
   // `generate` drives the MSC4108 flow: this device shows the QR, the existing
   // device scans + grants, then the session is established.
-  await handler.generate(progressListener);
+  await handler.generate(progressListener, opts.signal ? { signal: opts.signal } : undefined);
 }
