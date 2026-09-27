@@ -1,0 +1,37 @@
+diff --git a/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs b/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs
+index 57a4417..8d005d7 100644
+--- a/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs
++++ b/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs
+@@ -96,6 +96,19 @@ async fn finish_login<Q>(
+     let auth_grant_response =
+         request_device_authorization(&oauth, &server_metadata, device_id).await?;
+ 
++    // Marcade: surface the RFC8628 `user_code` NOW, before we tell the other
++    // device about the grant, instead of after `m.login.protocol_accepted`. The
++    // authorization server may or may not show it; MAS does not send a
++    // `verification_uri_complete`, so its consent page asks the user to TYPE the
++    // code shown here. Upstream only emitted it after `protocol_accepted` — but
++    // the existing device (Element X) opens the consent page in a browser and
++    // Android freezes it right after, so `protocol_accepted` often arrives late
++    // or never, and the user sat in front of an empty code form. The state name
++    // is kept so the FFI/UI mapping is unchanged; the token wait starts a few
++    // round-trips later.
++    let user_code = auth_grant_response.user_code();
++    state.set(LoginProgress::WaitingForToken { user_code: user_code.secret().to_owned() });
++
+     // Now we need to inform the other device of the login protocols we picked and
+     // the URL they should use to log us in.
+     trace!("Letting the existing device know about the device authorization grant.");
+@@ -119,12 +132,6 @@ async fn finish_login<Q>(
+         }
+     }
+ 
+-    // The OAuth 2.0 authorization server may or may not show this user code to
+-    // double check that we're talking to the right server. Let us display this, so
+-    // the other device can double check this as well.
+-    let user_code = auth_grant_response.user_code();
+-    state.set(LoginProgress::WaitingForToken { user_code: user_code.secret().to_owned() });
+-
+     // Let's now wait for the access token to be provided to use by the OAuth 2.0
+     // authorization server.
+     trace!("Waiting for the OAuth 2.0 authorization server to give us the access token.");

@@ -53,6 +53,8 @@ echo "         + MSC3846 watch/unwatch/update_turn_servers so E2EE NeoBoard (rea
 echo "         collab) doesn't crash on the unknown widget action"
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0008-widget-readevents-limit-and-msc3846-turn.patch \
   && echo "    ok" || echo "    readevents-limit+turn patch FAILED"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0009-surface-user-code-before-protocol-accepted.patch \
+  && echo "    ok" || echo "    readevents-limit+turn patch FAILED"
 
 echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
 LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs
