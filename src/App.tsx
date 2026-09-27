@@ -135,6 +135,16 @@ function isRestoreUrl(): boolean {
   return RESTORE_PARAMS !== null;
 }
 
+/**
+ * Renew an unscanned login QR this often. Stock Synapse forgets a rendezvous
+ * session 60 s after creation (fixed, not refreshed by polling), so 45 s keeps
+ * a comfortable margin: the phone always finds a session that has at least
+ * 15 s left when it scans, and the post-scan steps run against a fresh one.
+ */
+const QR_REFRESH_MS = 45_000;
+/** Give up renewing after this many QRs (~10 min) instead of polling forever. */
+const QR_MAX_REFRESHES = 13;
+
 /** A widget deep-link: `?widget=<url>&room=<roomId>` (query or hash form). */
 export interface WidgetDeepLink {
   url: string;
@@ -511,28 +521,61 @@ export function App() {
       clearPersistedSession();
       clearRoomsCache();
       c = await buildClient(hs);
-      await startQrLogin(
-        c,
-        {
-          clientName: "Marcade",
-          redirectUri: `${window.location.origin}/callback`,
-          clientUri:
-            window.location.protocol === "https:" ? window.location.origin : "https://marcade.app",
-        },
-        {
-          onPhase: setPhase,
-          onCheckCodeRequired: (submit) => setSubmitCode(() => submit),
-          onUserCode: setUserCode,
-          onQrReady: async (bytes) => {
-            const dataUrl = await QRCode.toDataURL([{ data: bytes, mode: "byte" }], {
-              errorCorrectionLevel: "M",
-              margin: 2,
-              width: 320,
-            });
-            setQrImage(dataUrl);
-          },
-        },
-      );
+      const oidc = {
+        clientName: "Marcade",
+        redirectUri: `${window.location.origin}/callback`,
+        clientUri:
+          window.location.protocol === "https:" ? window.location.origin : "https://marcade.app",
+      };
+      // The rendezvous session is created when generate() starts and lives a
+      // FIXED time on the server (60 s on stock Synapse, not extended by
+      // activity). Reaching for the phone and scanning easily eats half of
+      // that, so an unscanned QR is renewed every QR_REFRESH_MS: abort the
+      // pending generate (cancels the Rust future + rendezvous) and start a new
+      // one on the same client. Once the phone has scanned we never abort.
+      for (let attempt = 0; ; attempt++) {
+        const ac = new AbortController();
+        let scanned = false;
+        const timer = window.setTimeout(() => {
+          if (!scanned) ac.abort();
+        }, QR_REFRESH_MS);
+        try {
+          await startQrLogin(
+            c,
+            oidc,
+            {
+              onPhase: (ph) => {
+                if (ph !== "starting" && ph !== "qr-ready") scanned = true;
+                setPhase(ph);
+              },
+              onCheckCodeRequired: (submit) => setSubmitCode(() => submit),
+              onUserCode: setUserCode,
+              onQrReady: async (bytes) => {
+                const dataUrl = await QRCode.toDataURL([{ data: bytes, mode: "byte" }], {
+                  errorCorrectionLevel: "M",
+                  margin: 2,
+                  width: 320,
+                });
+                setQrImage(dataUrl);
+              },
+            },
+            { signal: ac.signal },
+          );
+          break;
+        } catch (e) {
+          if (ac.signal.aborted && !scanned && attempt + 1 < QR_MAX_REFRESHES) {
+            // eslint-disable-next-line no-console
+            console.debug(`QR not scanned within ${QR_REFRESH_MS / 1000}s — renewing (${attempt + 1})`);
+            continue;
+          }
+          if (ac.signal.aborted && !scanned) {
+            throw new Error("Nobody scanned the QR code for a while — click “Log in with QR code” to get a new one.");
+          }
+          throw e;
+        } finally {
+          window.clearTimeout(timer);
+        }
+      }
       // Grant completed: persist the session (reload-survival, G1) and enter the
       // workspace.
       await persistSession(c);
@@ -1066,7 +1109,7 @@ export function App() {
           </span>
           {qrImage && (
             <p className="mc-hint" data-testid="qr-ready">
-              Scan with Element X on your phone
+              Scan with Element X on your phone — the code renews itself until you do
             </p>
           )}
         </div>
@@ -1127,8 +1170,8 @@ export function App() {
               </p>
               <strong className="mc-usercode-value">{userCode}</strong>
               <p className="mc-hint">
-                The whole sign-in has to finish within about a minute of the QR appearing, or the
-                server forgets it and you’ll need to start over.
+                Don’t linger: the server keeps this sign-in open only for a limited time (one minute on
+                a stock Synapse), and if it runs out you’ll need to start over.
               </p>
             </div>
           )}

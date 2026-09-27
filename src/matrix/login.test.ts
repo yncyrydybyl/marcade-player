@@ -4,7 +4,7 @@
  * wiring (surfaces a dead session as a re-login prompt).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { attachAuthErrorDelegate, makeSessionDelegate } from "./login";
+import { attachAuthErrorDelegate, makeSessionDelegate, startQrLogin } from "./login";
 
 const SESSION_KEY = "marcade.session.v1";
 
@@ -202,5 +202,63 @@ describe("attachAuthErrorDelegate", () => {
     const c = fakeClient();
     attachAuthErrorDelegate(c, () => {});
     expect(() => c.delegate.onBackgroundTaskErrorReport("task", {})).not.toThrow();
+  });
+});
+
+describe("startQrLogin", () => {
+  function fakeClient(generateImpl: (listener: any, opts: any) => Promise<void>) {
+    const calls: any[] = [];
+    return {
+      calls,
+      client: {
+        newLoginWithQrCodeHandler: (cfg: any) => {
+          calls.push(cfg);
+          return { generate: generateImpl };
+        },
+      },
+    };
+  }
+  const oidc = { clientName: "t", redirectUri: "http://x/callback", clientUri: "https://x" };
+
+  it("forwards the abort signal to the FFI and maps progress tags to phases", async () => {
+    let seenOpts: any;
+    const { client } = fakeClient(async (listener, opts) => {
+      seenOpts = opts;
+      listener.onUpdate({ tag: "QrReady", inner: { qrCode: { toBytes: () => new Uint8Array([1, 2]) } } });
+      listener.onUpdate({ tag: "QrScanned", inner: { checkCodeSender: { send: async () => {} } } });
+      listener.onUpdate({ tag: "WaitingForToken", inner: { userCode: "ABCDEF" } });
+      listener.onUpdate({ tag: "Done" });
+    });
+    const phases: string[] = [];
+    let qr: Uint8Array | null = null;
+    let userCode = "";
+    let submit: ((c: number) => Promise<void>) | null = null;
+    const ac = new AbortController();
+    await startQrLogin(
+      client,
+      oidc,
+      {
+        onPhase: (p) => phases.push(p),
+        onQrReady: (b) => (qr = b),
+        onUserCode: (u) => (userCode = u),
+        onCheckCodeRequired: (s) => (submit = s),
+      },
+      { signal: ac.signal },
+    );
+    expect(seenOpts).toEqual({ signal: ac.signal });
+    expect(phases).toEqual(["qr-ready", "qr-scanned", "waiting-for-token", "done"]);
+    expect(Array.from(qr!)).toEqual([1, 2]);
+    expect(userCode).toBe("ABCDEF");
+    expect(submit).toBeTypeOf("function");
+  });
+
+  it("passes no options when no signal is given, and surfaces generate() rejections", async () => {
+    let seenOpts: unknown = "unset";
+    const { client } = fakeClient(async (_l, opts) => {
+      seenOpts = opts;
+      throw new Error("aborted");
+    });
+    await expect(startQrLogin(client, oidc, { onPhase: () => {}, onQrReady: () => {} })).rejects.toThrow("aborted");
+    expect(seenOpts).toBeUndefined();
   });
 });
