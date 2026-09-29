@@ -10,8 +10,11 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import type { RoomSummary } from "../matrix/api";
 import type { DiscoveredWidget } from "../widget/discovery";
-import { widgetIconSources } from "../widget/icon";
+import { mxcToAuthedThumbnailUrl, widgetHost, widgetIconSources } from "../widget/icon";
 import { WidgetIcon } from "../ui/WidgetIcon";
+import { useAuthedMedia } from "../ui/MediaImage";
+import { catalogAppForWidget } from "../apps/catalog";
+import { roomLinks } from "./roomLinks";
 
 interface Props {
   rooms: RoomSummary[];
@@ -22,6 +25,8 @@ interface Props {
   loaded?: number;
   /** Client API base URL of the session's homeserver (for mxc thumbnails). */
   homeserver: string;
+  /** Session token getter for authenticated media (avatars, widget icons). */
+  getToken?: () => Promise<string>;
   onRefresh: () => void;
   onOpen: (roomId: string, widget: DiscoveredWidget) => void;
 }
@@ -50,44 +55,123 @@ function saveSortPref(sort: RoomsSort): void {
 }
 
 function monogram(name: string): string {
-  return (name.trim()[0] ?? "?").toUpperCase();
+  return (name.trim().replace(/^[#!@]/, "")[0] ?? "?").toUpperCase();
 }
+
+/** Room avatar: authenticated mxc thumbnail, else a monogram tile. */
+function RoomAvatar({ room, homeserver, getToken }: { room: RoomSummary; homeserver: string; getToken?: () => Promise<string> }) {
+  const src = room.avatarUrl ? mxcToAuthedThumbnailUrl(room.avatarUrl, homeserver, 96) : null;
+  const img = useAuthedMedia(src, getToken);
+  if (typeof img === "string" && img !== "error") {
+    return <img className="mc-room-avatar mc-room-avatar-img" src={img} alt="" aria-hidden="true" />;
+  }
+  return (
+    <span className="mc-room-avatar" aria-hidden="true">
+      {monogram(room.name)}
+    </span>
+  );
+}
+
+const WidgetTile = memo(function WidgetTile({
+  roomId,
+  widget,
+  homeserver,
+  getToken,
+  onOpen,
+}: {
+  roomId: string;
+  widget: DiscoveredWidget;
+  homeserver: string;
+  getToken?: () => Promise<string>;
+  onOpen: Props["onOpen"];
+}) {
+  const app = catalogAppForWidget(widget);
+  const name = widget.name ?? app?.name ?? widget.widgetId;
+  const sub = app && app.name !== name ? app.name : widgetHost(widget.rawUrl);
+  return (
+    <button
+      type="button"
+      className="mc-wtile"
+      data-testid="widget-tile"
+      onClick={() => onOpen(roomId, widget)}
+      title={`Open ${name}`}
+    >
+      <WidgetIcon
+        sources={widgetIconSources(widget, homeserver)}
+        authedSrc={widget.avatarUrl ? mxcToAuthedThumbnailUrl(widget.avatarUrl, homeserver, 96) : null}
+        getToken={getToken}
+        emoji={app?.emoji}
+        label={name}
+        size={40}
+      />
+      <span className="mc-wtile-text">
+        <span className="mc-wtile-name">{name}</span>
+        {sub && <span className="mc-wtile-sub">{sub}</span>}
+      </span>
+      <span className="mc-wtile-open" aria-hidden="true">
+        Open ↗
+      </span>
+    </button>
+  );
+});
 
 const RoomRow = memo(function RoomRow({
   room,
   homeserver,
+  getToken,
   onOpen,
 }: {
   room: RoomSummary;
   homeserver: string;
+  getToken?: () => Promise<string>;
   onOpen: Props["onOpen"];
 }) {
+  const links = roomLinks(room.id);
+  const n = room.widgets.length;
   return (
-    <li className="mc-room">
-      <span className="mc-room-avatar" aria-hidden="true">
-        {monogram(room.name)}
-      </span>
-      <div className="mc-room-main">
-        <div className="mc-room-name">{room.name}</div>
-        {room.widgets.length > 0 ? (
-          <div className="mc-chips">
-            {room.widgets.map((w) => (
-              <button
-                key={w.widgetId}
-                type="button"
-                className="mc-chip"
-                onClick={() => onOpen(room.id, w)}
-                title={`Open ${w.name ?? w.widgetId}`}
-              >
-                <WidgetIcon sources={widgetIconSources(w, homeserver)} size={16} />
-                {w.name ?? w.widgetId} ↗
-              </button>
-            ))}
+    <li className="mc-room" data-testid="room-row">
+      <div className="mc-room-head">
+        <RoomAvatar room={room} homeserver={homeserver} getToken={getToken} />
+        <div className="mc-room-main">
+          <div className="mc-room-name" title={room.name}>
+            {room.name}
           </div>
-        ) : (
-          <div className="mc-room-sub">No widgets yet</div>
-        )}
+          <div className="mc-room-sub">
+            {n === 0 ? "No widgets yet" : `${n} widget${n === 1 ? "" : "s"}`}
+            {links && (
+              <>
+                {" · "}
+                <a
+                  className="mc-room-link"
+                  href={links.matrixTo}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open this room on matrix.to (choose a web or desktop client)"
+                  data-testid="room-link-matrixto"
+                >
+                  matrix.to ↗
+                </a>
+                {" · "}
+                <a
+                  className="mc-room-link"
+                  href={links.matrixUri}
+                  title="Open this room in your installed Matrix app"
+                  data-testid="room-link-matrix"
+                >
+                  Open in app
+                </a>
+              </>
+            )}
+          </div>
+        </div>
       </div>
+      {n > 0 && (
+        <div className="mc-wtiles">
+          {room.widgets.map((w) => (
+            <WidgetTile key={w.widgetId} roomId={room.id} widget={w} homeserver={homeserver} getToken={getToken} onOpen={onOpen} />
+          ))}
+        </div>
+      )}
     </li>
   );
 });
@@ -106,7 +190,7 @@ function useElapsed(active: boolean): number {
   return sec;
 }
 
-export function RoomsTab({ rooms, loading, total = 0, loaded = 0, homeserver, onRefresh, onOpen }: Props) {
+export function RoomsTab({ rooms, loading, total = 0, loaded = 0, homeserver, getToken, onRefresh, onOpen }: Props) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<RoomsSort>(() => loadSortPref());
   const [limit, setLimit] = useState(PAGE);
@@ -227,7 +311,7 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, homeserver, on
           <h3 className="mc-group">With widgets</h3>
           <ul className="mc-list">
             {shownWith.map((r) => (
-              <RoomRow key={r.id} room={r} homeserver={homeserver} onOpen={onOpen} />
+              <RoomRow key={r.id} room={r} homeserver={homeserver} getToken={getToken} onOpen={onOpen} />
             ))}
           </ul>
         </>
@@ -238,7 +322,7 @@ export function RoomsTab({ rooms, loading, total = 0, loaded = 0, homeserver, on
           <h3 className="mc-group">Other rooms</h3>
           <ul className="mc-list">
             {shownRest.map((r) => (
-              <RoomRow key={r.id} room={r} homeserver={homeserver} onOpen={onOpen} />
+              <RoomRow key={r.id} room={r} homeserver={homeserver} getToken={getToken} onOpen={onOpen} />
             ))}
           </ul>
         </>

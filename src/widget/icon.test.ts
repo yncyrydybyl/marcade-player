@@ -64,3 +64,16 @@ describe("widgetIconSources", () => {
     expect(widgetIconSources({ rawUrl: "not a url" }, HS)).toEqual([]);
   });
 });
+
+describe("mxcToAuthedThumbnailUrl / widgetHost", () => {
+  it("targets the authenticated v1 media endpoint and validates mxc", async () => {
+    const { mxcToAuthedThumbnailUrl, widgetHost } = await import("./icon");
+    expect(mxcToAuthedThumbnailUrl("mxc://hs.example/abc", "https://hs.example/")).toBe(
+      "https://hs.example/_matrix/client/v1/media/thumbnail/hs.example/abc?width=64&height=64&method=crop",
+    );
+    expect(mxcToAuthedThumbnailUrl("https://evil.example/x", "https://hs.example")).toBeNull();
+    expect(mxcToAuthedThumbnailUrl("mxc://hs.example/abc", "")).toBeNull();
+    expect(widgetHost("https://neoboard.example/#/?x=$matrix_widget_id")).toBe("neoboard.example");
+    expect(widgetHost("not a url")).toBe("");
+  });
+});

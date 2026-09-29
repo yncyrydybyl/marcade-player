@@ -2,9 +2,10 @@
  * "Apps" tab — the curated widget catalog. Pick an app and drop it into an
  * existing room or a freshly created one. Custom apps prompt for a URL.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CATALOG, fetchStoreCatalog, mergeCatalog, type WidgetApp } from "../apps/catalog";
 import { addWidgetToRoom, createRoom, type RoomSummary, type SessionInfo } from "../matrix/api";
+import { hueOf } from "../ui/WidgetIcon";
 
 interface Props {
   session: SessionInfo | null;
@@ -141,6 +142,8 @@ const loadCatalogOnce = () => (catalogOnce ??= fetchStoreCatalog());
 
 export function AppsTab({ session, rooms, onAdded }: Props) {
   const [selected, setSelected] = useState<WidgetApp | null>(null);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
   // Start from the static curated list, then fold in the live marcade.store
   // catalog (Phase 3). On fetch failure the static list stands.
   const [apps, setApps] = useState<WidgetApp[]>(CATALOG);
@@ -158,35 +161,96 @@ export function AppsTab({ session, rooms, onAdded }: Props) {
     };
   }, []);
 
+  const categories = useMemo(() => {
+    const set = new Map<string, number>();
+    for (const a of apps) set.set(a.category, (set.get(a.category) ?? 0) + 1);
+    return [...set.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [apps]);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return apps.filter(
+      (a) =>
+        (!category || a.category === category) &&
+        (!q || a.name.toLowerCase().includes(q) || a.tagline.toLowerCase().includes(q)),
+    );
+  }, [apps, query, category]);
+
   return (
     <div className="mc-tab" data-testid="apps-tab">
       <div className="mc-tab-head">
         <div>
           <h2 className="mc-tab-title">Apps</h2>
-          <p className="mc-tab-sub">Curated collaborative widgets — pick one to drop into a room.</p>
+          <p className="mc-tab-sub">
+            {apps.length} collaborative widgets — pick one to drop into a room.
+          </p>
         </div>
       </div>
 
       {!session && <p className="mc-muted">Sign in (Rooms tab) to add apps to your rooms.</p>}
 
+      <div className="mc-apps-toolbar">
+        <input
+          className="mc-input mc-apps-search"
+          type="search"
+          placeholder="Search apps…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          data-testid="apps-search"
+        />
+        <div className="mc-catchips" role="tablist" aria-label="Category">
+          <button
+            type="button"
+            className={`mc-catchip ${category === null ? "is-on" : ""}`}
+            onClick={() => setCategory(null)}
+            data-testid="apps-cat-all"
+          >
+            All
+          </button>
+          {categories.map(([c, n]) => (
+            <button
+              key={c}
+              type="button"
+              className={`mc-catchip ${category === c ? "is-on" : ""}`}
+              onClick={() => setCategory(category === c ? null : c)}
+            >
+              {c} <span className="mc-catchip-n">{n}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {shown.length === 0 && <p className="mc-muted">No apps match “{query}”.</p>}
+
       <div className="mc-grid">
-        {apps.map((app) => (
+        {shown.map((app) => (
           <button
             key={app.id}
             type="button"
-            className="mc-app"
+            className="mc-appcard"
+            data-testid="app-card"
             onClick={() => session && setSelected(app)}
             disabled={!session}
             title={session ? `Add ${app.name}` : "Sign in first"}
           >
-            <span className="mc-app-emoji" aria-hidden="true">
-              {app.emoji}
+            <span
+              className={`mc-appcard-emoji ${app.emoji === "🧩" ? "mc-appcard-mono" : ""}`}
+              style={app.emoji === "🧩" ? { background: `hsl(${hueOf(app.name)} 55% 45%)` } : undefined}
+              aria-hidden="true"
+            >
+              {app.emoji === "🧩" ? app.name.trim()[0]?.toUpperCase() : app.emoji}
             </span>
-            <span className="mc-app-name">{app.name}</span>
-            <span className="mc-app-tag">{app.tagline}</span>
-            <span className="mc-app-meta">
-              <span className="mc-badge">{app.category}</span>
-              {app.note && <span className="mc-app-note">{app.note}</span>}
+            <span className="mc-appcard-text">
+              <span className="mc-appcard-name">{app.name}</span>
+              <span className="mc-appcard-tag">{app.tagline}</span>
+              <span className="mc-app-meta">
+                <span className="mc-badge">{app.category}</span>
+                {app.custom && <span className="mc-badge mc-badge-muted">Your URL</span>}
+                {app.note && (
+                  <span className="mc-appcard-note" title={app.note}>
+                    {/community/i.test(app.note) ? "Community" : "Note"}
+                  </span>
+                )}
+              </span>
             </span>
           </button>
         ))}
