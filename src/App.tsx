@@ -53,6 +53,8 @@ import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
 import { clientHomeserver, getHomeserver, setHomeserver } from "./config";
 import { discoverHomeserver, type DiscoveredHomeserver } from "./matrix/wellKnown";
+import { SignInScreen, type SignInMethod } from "./ui/SignInScreen";
+import { UnlockScreen } from "./ui/UnlockScreen";
 import { loginWithOidcPopup, handleOidcPopupCallback } from "./matrix/oidc";
 import {
   getEncryption,
@@ -236,6 +238,13 @@ export function App() {
   // (remembered per browser), seeded from the deployment default. The QR
   // rendezvous session is created THERE, so it must be right before scanning.
   const [homeserverInput, setHomeserverInput] = useState<string>(() => getHomeserver());
+  // Sign-in screen step (ADR 0012) + QR cancel/restart plumbing: aborting the
+  // pending generate() is how "back" and "use another server" work.
+  const [signInMethod, setSignInMethod] = useState<SignInMethod>("choose");
+  const [qrShowHomeserver, setQrShowHomeserver] = useState(false);
+  const [qrRestart, setQrRestart] = useState(false);
+  const qrAbortRef = useRef<AbortController | null>(null);
+  const qrUserCancelled = useRef(false);
   // Discovery result for the CURRENT input (well-known → API base URL). Cleared
   // whenever the input changes, so a login always resolves what is in the box.
   const [hsResolved, setHsResolved] = useState<(DiscoveredHomeserver & { input: string }) | null>(null);
@@ -503,15 +512,16 @@ export function App() {
   }, [client, session]);
 
   // Emoji verification is the PRIMARY way to make a non-QR session readable
-  // (#10 §2, #15): as soon as the verification service is up for an unverified
-  // session, check whether the account has another cross-signed device and, if
-  // so, open the SAS dialog once. The recovery key stays the fallback (banner
-  // button, Settings, and the "keys pending" branch of the verify dialog).
+  // (#10 §2, #15): once the verification service is up, find out whether the
+  // account has another cross-signed device so the unlock screen / Settings can
+  // offer it. The recovery key stays the fallback (unlock screen, Settings, and
+  // the "keys pending" branch of the verify dialog).
   const [canVerifyWithDevice, setCanVerifyWithDevice] = useState(false);
-  const autoVerifyPrompted = useRef<unknown>(null);
+  const [canVerifyChecked, setCanVerifyChecked] = useState(false);
   useEffect(() => {
     if (!client || !verifySvc) {
       setCanVerifyWithDevice(false);
+      setCanVerifyChecked(false);
       return;
     }
     let cancelled = false;
@@ -524,10 +534,7 @@ export function App() {
       }
       if (cancelled) return;
       setCanVerifyWithDevice(ok);
-      if (ok && showRecovery && !recoveryOpen && !verifyOpen && autoVerifyPrompted.current !== client) {
-        autoVerifyPrompted.current = client;
-        setVerifyOpen(true);
-      }
+      setCanVerifyChecked(true);
     })();
     return () => {
       cancelled = true;
@@ -535,6 +542,31 @@ export function App() {
     // Re-run when the banner appears (post-login gating) or the service is (re)built.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, verifySvc, showRecovery]);
+
+  const resetQrUi = () => {
+    setPhase("");
+    setQrImage("");
+    setSubmitCode(null);
+    setCodeInput("");
+    setCodeStatus("");
+    setUserCode("");
+  };
+  /** Abort a running QR login on the user's behalf (no error shown). */
+  const cancelQr = () => {
+    if (qrAbortRef.current) {
+      qrUserCancelled.current = true;
+      qrAbortRef.current.abort();
+    }
+  };
+  // "Use this server" on the QR step: cancel, then start again once the
+  // previous attempt has fully unwound (loggingIn drops in its finally).
+  useEffect(() => {
+    if (qrRestart && !loggingIn) {
+      setQrRestart(false);
+      void login();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qrRestart, loggingIn]);
 
   const login = async () => {
     // Only the active tab may build a client (token-rotation single-writer).
@@ -569,6 +601,7 @@ export function App() {
       // one on the same client. Once the phone has scanned we never abort.
       for (let attempt = 0; ; attempt++) {
         const ac = new AbortController();
+        qrAbortRef.current = ac;
         let scanned = false;
         const timer = window.setTimeout(() => {
           if (!scanned) ac.abort();
@@ -597,6 +630,21 @@ export function App() {
           );
           break;
         } catch (e) {
+          if (qrUserCancelled.current) {
+            // "Back" / "use another server": drop the half-built client (its
+            // open IndexedDB handles would block the next wipe) and reset the
+            // QR UI silently — no error, this was the user's own action.
+            qrUserCancelled.current = false;
+            try {
+              (c as { destroy?: () => void })?.destroy?.();
+              (c as { uniffiDestroy?: () => void })?.uniffiDestroy?.();
+            } catch {
+              /* already freed */
+            }
+            c = null;
+            resetQrUi();
+            return;
+          }
           if (ac.signal.aborted && !scanned && attempt + 1 < QR_MAX_REFRESHES) {
             // eslint-disable-next-line no-console
             console.debug(`QR not scanned within ${QR_REFRESH_MS / 1000}s — renewing (${attempt + 1})`);
@@ -608,6 +656,7 @@ export function App() {
           throw e;
         } finally {
           window.clearTimeout(timer);
+          qrAbortRef.current = null;
         }
       }
       // Grant completed: persist the session (reload-survival, G1) and enter the
@@ -1076,144 +1125,6 @@ export function App() {
   const bindingsLabel =
     bindings === "loading" ? "checking…" : bindings === "ready" ? "ready" : "not built yet (Step 1)";
 
-  const loginCard = (
-    <div className="mc-card mc-login" data-testid="login-card">
-      <div className="mc-brand">
-        <span className="mc-logo" aria-hidden="true" />
-        <h1 className="mc-title">Welcome to Marcade</h1>
-      </div>
-      <p className="mc-tagline">
-        Sign in with your Matrix account to see your rooms and add collaborative apps.
-      </p>
-
-      {bindings === "ready" ? (
-        <div>
-          <label className="mc-hs-row">
-            <span className="mc-block-label">Homeserver</span>
-            <input
-              className="mc-hs-input"
-              data-testid="homeserver-input"
-              value={homeserverInput}
-              onChange={(e) => {
-                setHomeserverInput(e.target.value);
-                setHsStatus(null);
-              }}
-              onBlur={() => {
-                if (homeserverInput.trim()) void resolveHomeserver().catch(() => {});
-              }}
-              disabled={loggingIn || !!qrImage}
-              spellCheck={false}
-              autoCapitalize="none"
-              inputMode="url"
-              placeholder="example.org"
-            />
-            {hsStatus ? (
-              <span
-                className={`mc-hs-status${hsStatus.kind === "error" ? " mc-hs-status-error" : ""}`}
-                data-testid="homeserver-status"
-              >
-                {hsStatus.text}
-              </span>
-            ) : loginHomeserver && loginHomeserver !== `https://${homeserverInput.trim()}` ? (
-              <span className="mc-hs-status" data-testid="homeserver-status">
-                {loginHomeserver}
-              </span>
-            ) : null}
-          </label>
-          <button
-            type="button"
-            className="mc-btn mc-btn-primary"
-            data-testid="qr-login"
-            onClick={login}
-            disabled={loggingIn}
-          >
-            Log in with QR code
-          </button>
-          <button
-            type="button"
-            className="mc-btn mc-btn-secondary"
-            data-testid="sso-login"
-            onClick={loginSso}
-            disabled={loggingIn}
-          >
-            {loggingIn ? "Signing in…" : "Log in with SSO"}
-          </button>
-          <span className="mc-phase" data-testid="qr-phase">
-            {phase}
-          </span>
-          {qrImage && (
-            <p className="mc-hint" data-testid="qr-ready">
-              Scan with Element X on your phone — the code renews itself until you do
-            </p>
-          )}
-        </div>
-      ) : (
-        <p className="mc-muted">Loading the Matrix engine…</p>
-      )}
-
-      {qrImage && (
-        <div className="mc-qr">
-          <div className="mc-qr-frame">
-            <img data-testid="qr-image" src={qrImage} alt="Login QR code" width={320} height={320} />
-          </div>
-
-          {submitCode && codeStatus !== "sent" && (
-            <div className="mc-block">
-              <p className="mc-block-label">Enter the code shown on your other device:</p>
-              <div className="mc-pin-row">
-                <input
-                  ref={codeInputRef}
-                  className="mc-pin-input"
-                  data-testid="check-code-input"
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, "").slice(0, 2))}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleSubmitCode();
-                  }}
-                  inputMode="numeric"
-                  maxLength={2}
-                  placeholder="00"
-                />
-                <button
-                  type="button"
-                  className="mc-btn mc-btn-secondary"
-                  data-testid="check-code-submit"
-                  disabled={codeStatus === "sending" || codeInput.length === 0}
-                  onClick={() => void handleSubmitCode()}
-                >
-                  Confirm
-                </button>
-                <span className="mc-code-status" data-testid="check-code-status">
-                  {codeStatus}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {codeStatus === "sent" && !userCode && (
-            <p className="mc-sent" data-testid="check-code-status">
-              Code sent — waiting for your phone…
-            </p>
-          )}
-
-          {userCode && (
-            <div className="mc-usercode" data-testid="user-code">
-              <p>
-                Your phone now asks for this code. Type it there, approve the sign-in, and then
-                switch straight back to Element X so it can finish:
-              </p>
-              <strong className="mc-usercode-value">{userCode}</strong>
-              <p className="mc-hint">
-                Don’t linger: the server keeps this sign-in open only for a limited time (one minute on
-                a stock Synapse), and if it runs out you’ll need to start over.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-
   // OIDC callback popup: it already posted its URL to the opener and is closing —
   // render a minimal placeholder instead of the full app.
   if (oidcPopup) {
@@ -1257,6 +1168,165 @@ export function App() {
           </button>
         </div>
       </main>
+    );
+  }
+
+  const cryptoDialogs = (
+    <>
+    {recoveryOpen && client && !verifyOpen && (
+      <RecoveryDialog
+        client={client}
+        onVerified={() => {
+          clearRecoveryDismissed();
+          setRecoveryOpen(false);
+          setShowRecovery(false);
+        }}
+        onSkip={() => setRecoveryOpen(false)}
+        onVerifyDevice={
+          verifySvc
+            ? () => {
+                setRecoveryOpen(false);
+                setVerifyOpen(true);
+              }
+            : undefined
+        }
+      />
+    )}
+
+    {verifyOpen && verifySvc && (
+      <VerifyDeviceDialog
+        // Remount per attempt so the dialog's one-shot start logic reruns.
+        key={incomingVerify?.flowId ?? "outgoing"}
+        service={verifySvc}
+        incoming={incomingVerify ?? undefined}
+        onDone={() => {
+          clearRecoveryDismissed();
+          setVerifyOpen(false);
+          setIncomingVerify(null);
+          setShowRecovery(false);
+        }}
+        onClose={() => {
+          setVerifyOpen(false);
+          setIncomingVerify(null);
+        }}
+        onUseRecoveryKey={() => {
+          setVerifyOpen(false);
+          setIncomingVerify(null);
+          setRecoveryOpen(true);
+        }}
+      />
+    )}
+    </>
+  );
+
+  // ADR 0012: no session → the sign-in flow IS the page. Nothing in the
+  // workspace is usable without a Matrix session, so tabs and cards only
+  // appear once a client exists.
+  if (!client) {
+    if (restoring) {
+      return (
+        <main className="mc-app mc-signin">
+          <div className="mc-signin-body">
+            <div className="mc-card mc-login" data-testid="restoring">
+              <p className="mc-muted">Restoring your session…</p>
+            </div>
+          </div>
+        </main>
+      );
+    }
+    return (
+      <>
+        <SignInScreen
+          bindings={bindings}
+          bindingsLabel={bindingsLabel}
+          method={signInMethod}
+          busy={loggingIn}
+          error={error}
+          homeserver={{
+            value: homeserverInput,
+            onChange: (v) => {
+              setHomeserverInput(v);
+              setHsStatus(null);
+            },
+            onBlur: () => {
+              if (homeserverInput.trim()) void resolveHomeserver().catch(() => {});
+            },
+            status: hsStatus,
+            resolved: loginHomeserver,
+            disabled: loggingIn && signInMethod === "sso",
+          }}
+          qr={{
+            phase,
+            image: qrImage,
+            checkCode: {
+              visible: Boolean(submitCode) && codeStatus !== "sent",
+              value: codeInput,
+              onChange: (v) => setCodeInput(v.replace(/\D/g, "").slice(0, 2)),
+              onSubmit: () => void handleSubmitCode(),
+              status: codeStatus,
+              inputRef: codeInputRef,
+            },
+            sent: codeStatus === "sent",
+            userCode,
+          }}
+          qrShowHomeserver={qrShowHomeserver}
+          onChooseQr={() => {
+            setError("");
+            setSignInMethod("qr");
+            void login();
+          }}
+          onChooseSso={() => {
+            setError("");
+            setSignInMethod("sso");
+          }}
+          onBack={() => {
+            cancelQr();
+            setError("");
+            setQrShowHomeserver(false);
+            setSignInMethod("choose");
+          }}
+          onToggleQrHomeserver={() => setQrShowHomeserver((v) => !v)}
+          onRestartQr={() => {
+            setError("");
+            setQrShowHomeserver(false);
+            if (qrAbortRef.current) {
+              cancelQr();
+              setQrRestart(true);
+            } else {
+              void login();
+            }
+          }}
+          onStartSso={() => void loginSso()}
+          onHelp={() => setHelpOpen(true)}
+        />
+        {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+      </>
+    );
+  }
+
+  // Signed in without encryption keys (homeserver/SSO login, or a restored
+  // one): the unlock step comes before the workspace.
+  if (showRecovery && !isRecoveryDismissed(client?.deviceId?.() ?? "")) {
+    return (
+      <UnlockScreen
+        userId={session}
+        canVerifyWithDevice={canVerifyWithDevice && !!verifySvc}
+        checking={!!verifySvc && !canVerifyChecked}
+        onRecoveryKey={() => setRecoveryOpen(true)}
+        onVerifyWithDevice={() => setVerifyOpen(true)}
+        onSkip={() => {
+          try {
+            markRecoveryDismissed(client?.deviceId?.() ?? "");
+          } catch {
+            /* ignore */
+          }
+          setShowRecovery(false);
+        }}
+        onSignOut={() => void logout()}
+        error={error}
+      >
+        {cryptoDialogs}
+      </UnlockScreen>
     );
   }
 
@@ -1543,76 +1613,18 @@ export function App() {
           </div>
         )}
 
-        {showRecovery && client && !recoveryOpen && (
-          <div
-            className="mc-card"
-            data-testid="recovery-banner"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.75rem",
-              flexWrap: "wrap",
-              marginBottom: "1rem",
-            }}
-          >
-            <span className="mc-dot is-missing" aria-hidden="true" />
-            <span style={{ flex: 1, minWidth: "12rem" }}>
-              This session can’t read your encrypted messages yet.
-            </span>
-            {canVerifyWithDevice && verifySvc && (
-              <button
-                type="button"
-                className="mc-btn mc-btn-primary"
-                data-testid="verify-open"
-                onClick={() => setVerifyOpen(true)}
-              >
-                Verify with another device
-              </button>
-            )}
-            <button
-              type="button"
-              className={`mc-btn ${canVerifyWithDevice && verifySvc ? "mc-btn-secondary" : "mc-btn-primary"}`}
-              data-testid="recovery-open"
-              onClick={() => setRecoveryOpen(true)}
-            >
-              {canVerifyWithDevice && verifySvc ? "Use recovery key" : "Set up recovery key"}
-            </button>
-            <button
-              type="button"
-              className="mc-btn mc-btn-secondary"
-              data-testid="recovery-dismiss"
-              onClick={() => {
-                try {
-                  markRecoveryDismissed(client?.deviceId?.() ?? "");
-                } catch {
-                  /* ignore */
-                }
-                setShowRecovery(false);
-              }}
-            >
-              Later
-            </button>
-          </div>
-        )}
 
-        {tab === "rooms" &&
-          (client ? (
-            <RoomsTab
-              rooms={rooms}
-              loading={roomsLoading}
-              total={roomsProgress.total}
-              loaded={roomsProgress.loaded}
-              homeserver={sessionHomeserver}
-              onRefresh={refreshRooms}
-              onOpen={openWidget}
-            />
-          ) : restoring ? (
-            <div className="mc-card" data-testid="restoring">
-              <p className="mc-muted">Restoring your session…</p>
-            </div>
-          ) : (
-            loginCard
-          ))}
+        {tab === "rooms" && (
+          <RoomsTab
+            rooms={rooms}
+            loading={roomsLoading}
+            total={roomsProgress.total}
+            loaded={roomsProgress.loaded}
+            homeserver={sessionHomeserver}
+            onRefresh={refreshRooms}
+            onOpen={openWidget}
+          />
+        )}
 
         {tab === "apps" && <AppsTab session={sessionInfo} rooms={rooms} onAdded={refreshRooms} />}
 
@@ -1624,49 +1636,7 @@ export function App() {
           </pre>
         )}
 
-        {recoveryOpen && client && !verifyOpen && (
-          <RecoveryDialog
-            client={client}
-            onVerified={() => {
-              clearRecoveryDismissed();
-              setRecoveryOpen(false);
-              setShowRecovery(false);
-            }}
-            onSkip={() => setRecoveryOpen(false)}
-            onVerifyDevice={
-              verifySvc
-                ? () => {
-                    setRecoveryOpen(false);
-                    setVerifyOpen(true);
-                  }
-                : undefined
-            }
-          />
-        )}
-
-        {verifyOpen && verifySvc && (
-          <VerifyDeviceDialog
-            // Remount per attempt so the dialog's one-shot start logic reruns.
-            key={incomingVerify?.flowId ?? "outgoing"}
-            service={verifySvc}
-            incoming={incomingVerify ?? undefined}
-            onDone={() => {
-              clearRecoveryDismissed();
-              setVerifyOpen(false);
-              setIncomingVerify(null);
-              setShowRecovery(false);
-            }}
-            onClose={() => {
-              setVerifyOpen(false);
-              setIncomingVerify(null);
-            }}
-            onUseRecoveryKey={() => {
-              setVerifyOpen(false);
-              setIncomingVerify(null);
-              setRecoveryOpen(true);
-            }}
-          />
-        )}
+        {cryptoDialogs}
       </div>
       )}
 
