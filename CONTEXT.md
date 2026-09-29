@@ -57,9 +57,12 @@ _Avoid_: "done", "finished" (Stable is a specific capability bar, not completene
 The Player's only login method at the start (MSC4108, OIDC/MAS-based): the Player
 shows a QR code that an existing signed-in device scans and *grants*, which also
 transfers cross-signing/backup secrets so the Player comes up verified and able to
-decrypt. Because of this, M1 has no recovery/verification UI (see ADR 0008).
-_Avoid_: "verification" (QR grant does the E2EE bootstrap; there is no separate
-verify/recovery step in M1)
+decrypt. Non-QR (SSO) logins do NOT get those secrets: the Player then offers
+**emoji (SAS) verification** against another signed-in device first, and the
+**recovery key** as the fallback (ADR 0011, issue #15). "Verified" alone means
+cross-signed; encrypted rooms decrypt once the key backup is enabled on the
+device (the backup key arrives via secret gossip after SAS, or via the recovery
+key). Room keys are then fetched from the backup lazily, per session.
 
 **Reference Widgets**:
 The third-party widgets used to drive and prove the Driver, in ascending capability

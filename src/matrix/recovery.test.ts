@@ -12,6 +12,8 @@ import {
   waitForE2eeInit,
   waitForVerified,
   type EncryptionApi,
+  isDeviceFullyProvisioned,
+  waitForBackupEnabled,
 } from "./recovery";
 
 /** Build an error shaped like the generated uniffi RecoveryError variants. */
@@ -153,5 +155,53 @@ describe("waitForE2eeInit", () => {
       waitForE2eeInitializationTasks: () => Promise.reject(new Error("boom")),
     } as unknown as EncryptionApi;
     await waitForE2eeInit(rejecting, 20);
+  });
+});
+
+
+describe("waitForBackupEnabled / isDeviceFullyProvisioned (#15)", () => {
+  function encWithBackup(initial: number) {
+    const ls: ((n: number) => void)[] = [];
+    let cancelled = 0;
+    const enc = {
+      backupStateListener(l: { onUpdate(n: number): void }) {
+        ls.push((n) => l.onUpdate(n));
+        l.onUpdate(initial);
+        return { cancel: () => cancelled++, isFinished: () => false };
+      },
+    } as unknown as EncryptionApi;
+    return { enc, emit: (n: number) => ls.forEach((l) => l(n)), cancelledCount: () => cancelled };
+  }
+
+  it("resolves true immediately when the replayed state is Enabled and releases the listener", async () => {
+    const f = encWithBackup(4);
+    await expect(waitForBackupEnabled(f.enc, 1000)).resolves.toBe(true);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(f.cancelledCount()).toBe(1);
+  });
+
+  it("resolves true when Enabled arrives later, false on timeout", async () => {
+    const late = encWithBackup(2); // Enabling
+    const p = waitForBackupEnabled(late.enc, 1000);
+    late.emit(4);
+    await expect(p).resolves.toBe(true);
+    const never = encWithBackup(0);
+    await expect(waitForBackupEnabled(never.enc, 20)).resolves.toBe(false);
+  });
+
+  it("resolves false at once when the listener cannot be attached", async () => {
+    const enc = {
+      backupStateListener() {
+        throw new Error("no crypto");
+      },
+    } as unknown as EncryptionApi;
+    await expect(waitForBackupEnabled(enc, 10_000)).resolves.toBe(false);
+  });
+
+  it("isDeviceFullyProvisioned needs verified AND backup enabled", () => {
+    const base = { verification: "verified", recovery: "enabled", backup: "enabled" } as const;
+    expect(isDeviceFullyProvisioned(base)).toBe(true);
+    expect(isDeviceFullyProvisioned({ ...base, backup: "unknown" })).toBe(false);
+    expect(isDeviceFullyProvisioned({ ...base, verification: "unverified" })).toBe(false);
   });
 });

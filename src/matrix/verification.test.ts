@@ -6,6 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  KEYS_PENDING,
+  KEYS_READY,
   VerificationService,
   type SasComparison,
   type VerificationControllerApi,
@@ -24,6 +26,8 @@ interface Fake {
   enc: EncryptionApi;
   /** Flip the fake device's verification state (0 unknown, 1 verified, 2 unverified). */
   setVerification(n: number): void;
+  /** Flip the fake key-backup state (4 = Enabled). */
+  setBackup(n: number): void;
   phases: { phase: VerificationPhase; detail?: string }[];
   sas: SasComparison[];
   svc: VerificationService;
@@ -32,6 +36,9 @@ interface Fake {
 function makeFake(opts?: {
   requestTimeoutMs?: number;
   verifiedTimeoutMs?: number;
+  secretsTimeoutMs?: number;
+  /** Initial backup state replayed by the fake listener (default 4 = Enabled). */
+  backup?: number;
   failOn?: Partial<Record<string, string>>;
 }): Fake {
   const calls: string[] = [];
@@ -56,10 +63,18 @@ function makeFake(opts?: {
 
   let verification = 2; // unverified
   const listeners: ((n: number) => void)[] = [];
+  // Backup state: 4 = Enabled (the backup key already arrived), 0 = Unknown.
+  let backup = opts?.backup ?? 4;
+  const backupListeners: ((n: number) => void)[] = [];
   const enc = {
     verificationStateListener: (l: { onUpdate(n: number): void }) => {
       listeners.push((n) => l.onUpdate(n));
       l.onUpdate(verification); // FFI replays current value on attach
+      return { cancel() {}, isFinished: () => false };
+    },
+    backupStateListener: (l: { onUpdate(n: number): void }) => {
+      backupListeners.push((n) => l.onUpdate(n));
+      l.onUpdate(backup);
       return { cancel() {}, isFinished: () => false };
     },
   } as unknown as EncryptionApi;
@@ -67,6 +82,7 @@ function makeFake(opts?: {
   const svc = new VerificationService(controller, enc, "@me:hs", {
     requestTimeoutMs: opts?.requestTimeoutMs ?? 60_000,
     verifiedTimeoutMs: opts?.verifiedTimeoutMs ?? 200,
+    secretsTimeoutMs: opts?.secretsTimeoutMs ?? 200,
   });
   const phases: { phase: VerificationPhase; detail?: string }[] = [];
   const sas: SasComparison[] = [];
@@ -86,6 +102,10 @@ function makeFake(opts?: {
     setVerification: (n) => {
       verification = n;
       listeners.forEach((l) => l(n));
+    },
+    setBackup: (n) => {
+      backup = n;
+      backupListeners.forEach((l) => l(n));
     },
     phases,
     sas,
@@ -369,5 +389,47 @@ describe("VerificationService — review hardening", () => {
     delegateBefore.didFail();
     await tick();
     expect(f.phases.filter((p) => p.phase === "failed")).toHaveLength(0);
+  });
+});
+
+
+describe("VerificationService — backup key after verification (#15)", () => {
+  async function verifyHappyPath(f: Fake) {
+    await f.svc.start();
+    f.delegate().didAcceptVerificationRequest();
+    await tick();
+    f.delegate().didStartSasVerification();
+    await tick();
+    f.delegate().didReceiveVerificationData(emojiData());
+    await tick();
+    await f.svc.confirmMatch();
+    f.delegate().didFinish();
+    await tick();
+    f.setVerification(1);
+    await tick();
+  }
+
+  it("settles verified/keys-ready when the backup is already enabled", async () => {
+    const f = makeFake({ backup: 4 });
+    await verifyHappyPath(f);
+    expect(f.svc.currentPhase).toBe("verified");
+    expect(f.phases.at(-1)).toEqual({ phase: "verified", detail: KEYS_READY });
+  });
+
+  it("waits in finishing for the backup key, then keys-ready when it lands", async () => {
+    const f = makeFake({ backup: 0, secretsTimeoutMs: 500 });
+    await verifyHappyPath(f);
+    expect(f.svc.currentPhase).toBe("finishing");
+    expect(f.phases.at(-1)?.detail).toMatch(/encryption keys/);
+    f.setBackup(4);
+    await tick();
+    expect(f.phases.at(-1)).toEqual({ phase: "verified", detail: KEYS_READY });
+  });
+
+  it("still settles verified, with keys-pending, when the key never arrives", async () => {
+    const f = makeFake({ backup: 0, secretsTimeoutMs: 30 });
+    await verifyHappyPath(f);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(f.phases.at(-1)).toEqual({ phase: "verified", detail: KEYS_PENDING });
   });
 });

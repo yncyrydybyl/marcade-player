@@ -50,6 +50,8 @@ export function SettingsDialog(props: {
   deviceId: string;
   homeserver: string;
   onOpenRecovery: () => void;
+  /** Present ⇒ another of the user's devices is available to verify against (emojis). */
+  onOpenVerify?: () => void;
   onSignOut: () => void;
   onClose: () => void;
 }) {
@@ -137,11 +139,23 @@ export function SettingsDialog(props: {
           <section className="mc-settings-group">
             <h4>Encryption</h4>
             <p className="mc-tab-sub">
-              Can’t read encrypted rooms on this device? Verify it with your recovery key.
+              Can’t read encrypted rooms on this device? Verify it by comparing emojis with
+              another of your signed-in devices, or with your recovery key.
             </p>
+            {props.onOpenVerify && (
+              <button
+                type="button"
+                className="mc-btn mc-btn-primary mc-btn-inline"
+                data-testid="settings-verify-device"
+                onClick={props.onOpenVerify}
+              >
+                Verify with another device
+              </button>
+            )}{" "}
             <button
               type="button"
               className="mc-btn mc-btn-secondary mc-btn-inline"
+              data-testid="settings-verify-recovery"
               onClick={props.onOpenRecovery}
             >
               Verify with recovery key

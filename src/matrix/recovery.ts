@@ -89,6 +89,7 @@ export interface EncryptionApi {
   backupState(): number;
   recoveryStateListener(listener: { onUpdate(status: number): void }): TaskHandle;
   verificationStateListener(listener: { onUpdate(status: number): void }): TaskHandle;
+  backupStateListener(listener: { onUpdate(status: number): void }): TaskHandle;
 }
 
 /** Get the encryption FFI object off an (untyped) client. */
@@ -112,9 +113,23 @@ export function readEncryptionStatus(enc: EncryptionApi): EncryptionStatus {
   };
 }
 
-/** True once this device is cross-signed and can decrypt E2EE history. */
+/**
+ * True once this device is cross-signed. NB: that alone does not make history
+ * readable — the megolm backup key travels separately (QR secrets bundle,
+ * recovery key, or the secret gossip after an emoji verification). Use
+ * {@link isDeviceFullyProvisioned} when the question is "can it decrypt".
+ */
 export function isDeviceUsable(s: EncryptionStatus): boolean {
   return s.verification === "verified";
+}
+
+/**
+ * True once the device is verified AND the server-side key backup is enabled
+ * on it, i.e. it holds the backup decryption key and the SDK will fetch room
+ * keys from the backup (per session, on decryption failure — see buildClient).
+ */
+export function isDeviceFullyProvisioned(s: EncryptionStatus): boolean {
+  return s.verification === "verified" && s.backup === "enabled";
 }
 
 /**
@@ -285,6 +300,52 @@ export function waitForVerified(enc: EncryptionApi, timeoutMs: number): Promise<
       finish(false);
     }
   });
+}
+
+/**
+ * Resolve `true` as soon as the key backup reads `enabled` on this device,
+ * `false` on timeout. After an emoji verification of one of our own devices
+ * the rust-sdk asks that device for the missing secrets (m.secret.request);
+ * when the backup key arrives, `Backups::maybe_enable_backups` flips the
+ * backup state to Enabled — that flip is the only observable "the keys are
+ * here" signal the FFI offers. Listener-driven (replays the current value on
+ * attach). A missing/throwing listener resolves `false` right away.
+ */
+export function waitForBackupEnabled(enc: EncryptionApi, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    let handle: TaskHandle | null = null;
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      queueMicrotask(() => handle?.cancel());
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    try {
+      handle = enc.backupStateListener({
+        onUpdate: (n: number) => {
+          if ((BACKUP_BY_ORDINAL[n] ?? "unknown") === "enabled") finish(true);
+        },
+      });
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+/** Subscribe to backup-state changes; returns an unsubscribe. */
+export function onBackupChange(enc: EncryptionApi, cb: (s: BackupStatus) => void): () => void {
+  let handle: TaskHandle | null = null;
+  try {
+    handle = enc.backupStateListener({
+      onUpdate: (n: number) => cb(BACKUP_BY_ORDINAL[n] ?? "unknown"),
+    });
+  } catch {
+    return () => {};
+  }
+  return () => queueMicrotask(() => handle?.cancel());
 }
 
 /** Progress of {@link enableRecovery}, surfaced to the UI as a string tag. */

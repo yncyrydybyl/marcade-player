@@ -857,3 +857,11 @@ body {
 .mc-hs-status-error {
   color: var(--danger, #f26d78);
 }
+
+/* Verify dialog: side-by-side actions on the "keys pending" screen */
+.mc-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+}

@@ -132,6 +132,7 @@ export async function buildClient(homeserverUrl: string): Promise<any> {
     SlidingSyncVersionBuilder: { DiscoverNative: unknown };
     SlidingSyncVersion: { Native: unknown };
     ClientError: { Generic: new (inner: { msg: string }) => Error };
+    BackupDownloadStrategy: { AfterDecryptionFailure: unknown };
   };
   const store = new sdk.IndexedDbStoreBuilder(STORE_NAME);
   // Persist rotated tokens (see makeSessionDelegate). Under the default
@@ -153,6 +154,15 @@ export async function buildClient(homeserverUrl: string): Promise<any> {
     // from the homeserver, so it's correct for any HS that advertises SSS.
     .slidingSyncVersionBuilder(sdk.SlidingSyncVersionBuilder.DiscoverNative)
     .indexeddbStore(store)
+    // How room keys come out of the server-side key backup once this device
+    // holds the backup decryption key (QR grant, recovery key, or the secret
+    // gossip that follows an emoji verification). AfterDecryptionFailure = the
+    // FFI default and what Element X uses: one session key per undecryptable
+    // event, via the SDK's BackupDownloadTask. Made explicit because it defines
+    // what "verified" buys: keys arrive lazily per room, not in bulk. OneShot
+    // pulls the whole backup in one unpaginated request — the SDK itself says
+    // that "doesn't work for any sizeable account". Issue #15.
+    .backupDownloadStrategy(sdk.BackupDownloadStrategy.AfterDecryptionFailure)
     .setSessionDelegate(sessionDelegate);
   return await builder.build();
 }

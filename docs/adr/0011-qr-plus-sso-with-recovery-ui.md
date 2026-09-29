@@ -94,3 +94,19 @@ everything needed, so no bindings work is required (ADR 0004/0005):
 - `RecoveryDialog` is presentational: it takes `client` + callbacks and owns no
   app state, so the login orchestrator (App/oidc) decides when to mount it. See
   `docs/recovery-integration-notes.md`.
+- **Amendment (2026-09-29, issue #15) — emoji first, and "verified" ≠ "can
+  decrypt".** After a non-QR login the app now opens the SAS dialog directly
+  when `hasDevicesToVerifyAgainst()` is true (banner button, Settings entry and
+  a "keys pending" fallback to the recovery key exist as well). Being
+  cross-signed does not by itself make history readable: the megolm backup key
+  is gossiped by the verified device afterwards (`request_missing_secrets` →
+  `m.secret.request`/`m.secret.send` → `Backups::maybe_enable_backups`). The
+  verification service therefore waits (bounded, 30 s) for
+  `BackupState::Enabled` after `verified` and reports `keys-ready` or
+  `keys-pending`; `recovery.ts` exposes `waitForBackupEnabled`,
+  `onBackupChange` and `isDeviceFullyProvisioned`. `buildClient` sets
+  `backupDownloadStrategy(AfterDecryptionFailure)` explicitly (Element X's
+  choice; `OneShot` is unpaginated and unusable for large accounts): room keys
+  are fetched from the backup per session on decryption failure. The FFI has
+  no way to re-request gossiped secrets, so a lost round-trip is recovered via
+  the recovery key.
