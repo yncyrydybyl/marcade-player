@@ -502,6 +502,40 @@ export function App() {
     };
   }, [client, session]);
 
+  // Emoji verification is the PRIMARY way to make a non-QR session readable
+  // (#10 §2, #15): as soon as the verification service is up for an unverified
+  // session, check whether the account has another cross-signed device and, if
+  // so, open the SAS dialog once. The recovery key stays the fallback (banner
+  // button, Settings, and the "keys pending" branch of the verify dialog).
+  const [canVerifyWithDevice, setCanVerifyWithDevice] = useState(false);
+  const autoVerifyPrompted = useRef<unknown>(null);
+  useEffect(() => {
+    if (!client || !verifySvc) {
+      setCanVerifyWithDevice(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      let ok = false;
+      try {
+        ok = await getEncryption(client).hasDevicesToVerifyAgainst();
+      } catch {
+        ok = false;
+      }
+      if (cancelled) return;
+      setCanVerifyWithDevice(ok);
+      if (ok && showRecovery && !recoveryOpen && !verifyOpen && autoVerifyPrompted.current !== client) {
+        autoVerifyPrompted.current = client;
+        setVerifyOpen(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Re-run when the banner appears (post-login gating) or the service is (re)built.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, verifySvc, showRecovery]);
+
   const login = async () => {
     // Only the active tab may build a client (token-rotation single-writer).
     if (loggingIn || tabLockState !== "active") return;
@@ -1525,13 +1559,23 @@ export function App() {
             <span style={{ flex: 1, minWidth: "12rem" }}>
               This session can’t read your encrypted messages yet.
             </span>
+            {canVerifyWithDevice && verifySvc && (
+              <button
+                type="button"
+                className="mc-btn mc-btn-primary"
+                data-testid="verify-open"
+                onClick={() => setVerifyOpen(true)}
+              >
+                Verify with another device
+              </button>
+            )}
             <button
               type="button"
-              className="mc-btn mc-btn-primary"
+              className={`mc-btn ${canVerifyWithDevice && verifySvc ? "mc-btn-secondary" : "mc-btn-primary"}`}
               data-testid="recovery-open"
               onClick={() => setRecoveryOpen(true)}
             >
-              Set up recovery key
+              {canVerifyWithDevice && verifySvc ? "Use recovery key" : "Set up recovery key"}
             </button>
             <button
               type="button"
@@ -1616,6 +1660,11 @@ export function App() {
               setVerifyOpen(false);
               setIncomingVerify(null);
             }}
+            onUseRecoveryKey={() => {
+              setVerifyOpen(false);
+              setIncomingVerify(null);
+              setRecoveryOpen(true);
+            }}
           />
         )}
       </div>
@@ -1631,6 +1680,14 @@ export function App() {
             setSettingsOpen(false);
             setRecoveryOpen(true);
           }}
+          onOpenVerify={
+            canVerifyWithDevice && verifySvc
+              ? () => {
+                  setSettingsOpen(false);
+                  setVerifyOpen(true);
+                }
+              : undefined
+          }
           onSignOut={() => void logout()}
           onClose={() => setSettingsOpen(false)}
         />

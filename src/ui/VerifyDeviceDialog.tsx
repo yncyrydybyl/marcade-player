@@ -10,11 +10,12 @@
  *    app surfaced it (`incoming` set) — accepting joins that flow.
  */
 import { useEffect, useRef, useState } from "react";
-import type {
-  IncomingVerificationRequest,
-  SasComparison,
-  VerificationPhase,
-  VerificationService,
+import {
+  KEYS_PENDING,
+  type IncomingVerificationRequest,
+  type SasComparison,
+  type VerificationPhase,
+  type VerificationService,
 } from "../matrix/verification";
 
 export interface VerifyDeviceDialogProps {
@@ -25,10 +26,15 @@ export interface VerifyDeviceDialogProps {
   onDone: () => void;
   /** Dismiss (also used after failure/cancel). An active flow is cancelled. */
   onClose: () => void;
+  /**
+   * Verified, but the backup key never arrived (`KEYS_PENDING`): offer the
+   * recovery key as the deterministic way to get it. Optional.
+   */
+  onUseRecoveryKey?: () => void;
 }
 
 export function VerifyDeviceDialog(props: VerifyDeviceDialogProps) {
-  const { service, incoming, onDone, onClose } = props;
+  const { service, incoming, onDone, onClose, onUseRecoveryKey } = props;
   const [phase, setPhase] = useState<VerificationPhase>("idle");
   const [detail, setDetail] = useState("");
   const [sas, setSas] = useState<SasComparison | null>(null);
@@ -118,19 +124,51 @@ export function VerifyDeviceDialog(props: VerifyDeviceDialogProps) {
             </div>
           </div>
         ) : phase === "verified" ? (
-          <div data-testid="verify-done">
-            <p className="mc-sent">
-              ✅ Device verified — your encrypted messages will unlock as the
-              secrets arrive from your other device.
-            </p>
-            <button
-              type="button"
-              className="mc-btn mc-btn-primary"
-              data-testid="verify-continue"
-              onClick={onDone}
-            >
-              Continue
-            </button>
+          <div data-testid="verify-done" data-keys={detail === KEYS_PENDING ? "pending" : "ready"}>
+            {detail === KEYS_PENDING ? (
+              <>
+                <p className="mc-hint" role="status">
+                  ✅ Device verified — but the encryption keys haven’t arrived from your other
+                  device yet. Keep Element X open in the foreground for a moment; if your
+                  encrypted rooms still don’t unlock, enter your recovery key instead.
+                </p>
+                <div className="mc-row">
+                  {onUseRecoveryKey && (
+                    <button
+                      type="button"
+                      className="mc-btn mc-btn-primary"
+                      data-testid="verify-use-recovery"
+                      onClick={onUseRecoveryKey}
+                    >
+                      Enter recovery key
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="mc-btn mc-btn-secondary"
+                    data-testid="verify-continue"
+                    onClick={onDone}
+                  >
+                    Continue anyway
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="mc-sent">
+                  ✅ Device verified and encryption keys received — your encrypted rooms will
+                  unlock as you open them.
+                </p>
+                <button
+                  type="button"
+                  className="mc-btn mc-btn-primary"
+                  data-testid="verify-continue"
+                  onClick={onDone}
+                >
+                  Continue
+                </button>
+              </>
+            )}
           </div>
         ) : phase === "failed" || phase === "cancelled" ? (
           <div data-testid="verify-failed">

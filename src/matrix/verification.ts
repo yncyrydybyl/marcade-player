@@ -32,12 +32,7 @@
  *    decimals when that's what was negotiated keeps both sides comparable.
  */
 
-import {
-  getEncryption,
-  waitForE2eeInit,
-  waitForVerified,
-  type EncryptionApi,
-} from "./recovery";
+import { getEncryption, type EncryptionApi, waitForBackupEnabled, waitForE2eeInit, waitForVerified } from "./recovery";
 
 // ---------------------------------------------------------------------------
 // Structural FFI types (subset) — kept local so tests can fake them.
@@ -146,12 +141,27 @@ export interface VerificationServiceOptions {
   requestTimeoutMs?: number;
   /** Bounded wait for `verified` after didFinish (#6242). */
   verifiedTimeoutMs?: number;
+  /**
+   * Bounded wait, after `verified`, for the backup key to arrive from the
+   * other device (secret gossip → `BackupState::Enabled`). On timeout the flow
+   * still settles as `verified`, with detail {@link KEYS_PENDING}.
+   */
+  secretsTimeoutMs?: number;
 }
 
 const DEFAULTS: Required<VerificationServiceOptions> = {
   requestTimeoutMs: 10 * 60 * 1000,
   verifiedTimeoutMs: 20 * 1000,
+  secretsTimeoutMs: 30 * 1000,
 };
+
+/**
+ * `detail` values of the terminal `verified` phase: whether the key backup got
+ * enabled (= the backup decryption key arrived from the other device) before
+ * `secretsTimeoutMs` ran out. Issue #15.
+ */
+export const KEYS_READY = "keys-ready";
+export const KEYS_PENDING = "keys-pending";
 
 /**
  * Owns the (single) FFI controller + delegate for a client and at most ONE
@@ -416,7 +426,14 @@ export class VerificationService {
     const ok = await waitForVerified(this.enc, this.opts.verifiedTimeoutMs);
     if (this.disposed) return;
     if (ok) {
-      this.settle("verified");
+      // Cross-signed. The part that makes rooms readable — the backup key —
+      // is gossiped by the other device right after; the SDK enables the key
+      // backup when it lands. Wait for that (bounded) so the success screen
+      // can say whether encrypted rooms will actually decrypt.
+      this.setPhase("finishing", "Verified — waiting for your other device to send the encryption keys…");
+      const keys = await waitForBackupEnabled(this.enc, this.opts.secretsTimeoutMs);
+      if (this.disposed) return;
+      this.settle("verified", keys ? KEYS_READY : KEYS_PENDING);
     } else {
       this.settle(
         "failed",

@@ -105,3 +105,24 @@ The open points above are resolved:
   (Element bootstraps a real recovery key → Marcade unlocks; SAS
   Marcade ⇄ Element with emoji-equality assertion). Needs a
   `VITE_E2E=1 npm run build` for the preview server.
+
+
+## 2026-09-29 update (issue #15)
+
+- SAS is now the primary path after a non-QR login: `App.tsx` opens
+  `VerifyDeviceDialog` once per client when the banner is up and
+  `hasDevicesToVerifyAgainst()` resolves true; the banner shows
+  `verify-open` (primary) + `recovery-open` ("Use recovery key"); Settings has
+  `settings-verify-device` / `settings-verify-recovery`.
+- The `verified` phase carries a detail: `KEYS_READY` (backup enabled ⇒ the
+  backup key arrived) or `KEYS_PENDING` (30 s timeout). `verify-done` renders
+  `data-keys="ready|pending"`; the pending branch offers `verify-use-recovery`
+  (→ `onUseRecoveryKey`, mounts `RecoveryDialog`) and `verify-continue`
+  ("Continue anyway").
+- New helpers in `recovery.ts`: `waitForBackupEnabled(enc, ms)`,
+  `onBackupChange(enc, cb)`, `isDeviceFullyProvisioned(status)`.
+- `buildClient` pins `backupDownloadStrategy(AfterDecryptionFailure)`.
+- Still open: no FFI to re-request gossiped secrets
+  (`OlmMachine::query_missing_secrets_from_other_sessions` is not exposed);
+  `supertest/recovery-e2e.mjs` phase 3 should additionally assert
+  `verify-done[data-keys="ready"]` and a decrypted message.
