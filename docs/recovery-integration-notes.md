@@ -126,3 +126,7 @@ The open points above are resolved:
   (`OlmMachine::query_missing_secrets_from_other_sessions` is not exposed);
   `supertest/recovery-e2e.mjs` phase 3 should additionally assert
   `verify-done[data-keys="ready"]` and a decrypted message.
+- 2026-09-29, ADR 0012: the recovery banner is gone. An unverified SSO/restored
+  session lands on `UnlockScreen` (`unlock-recovery` → `RecoveryDialog`,
+  `unlock-verify` → `VerifyDeviceDialog`, `unlock-skip` = the old "Later") before
+  the workspace; Settings keeps both entries.
