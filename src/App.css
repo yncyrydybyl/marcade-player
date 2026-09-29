@@ -488,20 +488,7 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 0.7rem;
 }
-.mc-grid .mc-app {
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  color: var(--text);
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.9rem;
-  background: var(--card);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius);
-  transition: border-color 0.15s ease, transform 0.05s ease, background 0.15s ease;
-}
+/* (catalog cards are .mc-appcard now — `.mc-app` is the app SHELL) */
 .mc-grid .mc-app:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 40%, var(--card)); }
 .mc-grid .mc-app:active:not(:disabled) { transform: translateY(1px); }
 .mc-grid .mc-app:disabled { opacity: 0.55; cursor: default; }
@@ -948,3 +935,80 @@ body {
   word-break: break-all;
 }
 .mc-unlock-skip { display: block; margin-top: 1rem; color: var(--text-muted); }
+
+/* Room list rework: room card with avatar + links, widgets as tiles */
+.mc-room { flex-direction: column; align-items: stretch; gap: 0.6rem; }
+.mc-room-head { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+.mc-room-avatar { width: 44px; height: 44px; border-radius: 12px; font-size: 1.05rem; }
+.mc-room-avatar-img { object-fit: cover; background: var(--frame); }
+.mc-room-link { color: var(--accent); text-decoration: none; }
+.mc-room-link:hover { text-decoration: underline; }
+.mc-wtiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.5rem;
+}
+.mc-wtile {
+  appearance: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.7rem;
+  background: var(--frame);
+  border: 1px solid var(--frame-border);
+  border-radius: 12px;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
+}
+.mc-wtile:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.mc-wtile:active { transform: translateY(1px); }
+.mc-wtile .mc-wicon { width: 40px; height: 40px; border-radius: 10px; }
+.mc-wtile .mc-wicon-glyph { background: var(--accent-soft); }
+.mc-wtile-text { display: grid; min-width: 0; }
+.mc-wtile-name { font-weight: 600; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-wtile-sub { font-size: 0.76rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-wtile-open { font-size: 0.76rem; font-weight: 600; color: var(--accent); white-space: nowrap; }
+@media (max-width: 480px) { .mc-wtiles { grid-template-columns: 1fr; } }
+
+
+/* Apps catalog: compact cards + search/category toolbar */
+.mc-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.6rem; }
+.mc-apps-toolbar { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.9rem; }
+.mc-apps-search { width: 100%; box-sizing: border-box; }
+.mc-catchips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.mc-catchip {
+  font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
+  color: var(--text-muted); background: var(--frame); border: 1px solid var(--frame-border);
+  border-radius: 999px; padding: 0.25rem 0.7rem;
+}
+.mc-catchip.is-on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.mc-catchip-n { opacity: 0.7; font-weight: 500; }
+.mc-appcard {
+  appearance: none; font: inherit; color: var(--text); text-align: left; cursor: pointer;
+  display: grid; grid-template-columns: 44px 1fr; gap: 0.7rem; align-items: start;
+  padding: 0.75rem 0.85rem; min-width: 0; min-height: 0;
+  background: var(--card); border: 1px solid var(--card-border); border-radius: 14px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
+}
+.mc-appcard:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.mc-appcard:active:not(:disabled) { transform: translateY(1px); }
+.mc-appcard:disabled { cursor: not-allowed; opacity: 0.6; }
+.mc-appcard-emoji {
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  font-size: 1.5rem; line-height: 1; background: var(--accent-soft);
+}
+.mc-appcard-text { display: grid; gap: 0.25rem; min-width: 0; }
+.mc-appcard-name { font-weight: 700; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-appcard-tag {
+  font-size: 0.8rem; color: var(--text-muted); line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mc-badge-muted { color: var(--text-muted); background: var(--frame); }
+.mc-appcard-note { font-size: 0.68rem; color: var(--text-muted); text-decoration: underline dotted; text-underline-offset: 2px; }
+.mc-wicon-mono { display: inline-grid; place-items: center; color: #fff; font-weight: 700; line-height: 1; }
+.mc-appcard-mono { color: #fff; font-weight: 700; font-size: 1.25rem; }

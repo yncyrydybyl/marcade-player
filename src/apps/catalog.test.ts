@@ -39,3 +39,18 @@ describe("ensureWidgetTemplate", () => {
     expect(ensureWidgetTemplate("")).toBe("");
   });
 });
+
+describe("catalogAppForWidget", () => {
+  it("matches by URL origin, then by event type, else undefined", async () => {
+    const { catalogAppForWidget, CATALOG } = await import("./catalog");
+    const hosted = CATALOG.find((a) => !a.custom && /^https:/.test(a.url))!;
+    const origin = new URL(hosted.url).origin;
+    expect(catalogAppForWidget({ rawUrl: `${origin}/#/?widgetId=$matrix_widget_id` })?.id).toBe(hosted.id);
+    // A widget-specific type is evidence; the generic "m.custom" is not.
+    const typed = CATALOG.find((a) => a.type === "m.etherpad")!;
+    expect(catalogAppForWidget({ rawUrl: "https://unknown.example/", type: typed.type })?.id).toBe(typed.id);
+    expect(catalogAppForWidget({ rawUrl: "https://unknown.example/", type: "m.custom" })).toBeUndefined();
+    expect(catalogAppForWidget({ rawUrl: "https://unknown.example/", type: "x.nope" })).toBeUndefined();
+    expect(catalogAppForWidget({ rawUrl: "not a url" })).toBeUndefined();
+  });
+});

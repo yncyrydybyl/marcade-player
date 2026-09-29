@@ -270,3 +270,35 @@ export function mergeCatalog(store: WidgetApp[]): WidgetApp[] {
   const curated = CATALOG.filter((a) => !a.url.includes(".example") && !storeIds.has(a.id));
   return [...store, ...curated];
 }
+
+/** Origin of a widget/catalog URL, or null when it isn't an absolute https URL. */
+function originOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort match of a room widget to a catalog app — by origin of its URL
+ * (templates keep their origin), else by the widget event `type`. Lets the
+ * Rooms tab show the app's emoji and name instead of a generic glyph when the
+ * widget ships no avatar and its host no favicon.
+ */
+const GENERIC_WIDGET_TYPES = new Set(["m.custom", "customwidget", "m.jitsi", ""]);
+
+export function catalogAppForWidget(w: { rawUrl: string; type?: string }): WidgetApp | undefined {
+  const origin = originOf(w.rawUrl);
+  if (origin) {
+    const byOrigin = CATALOG.find((a) => !a.custom && originOf(a.url) === origin);
+    if (byOrigin) return byOrigin;
+  }
+  // Generic types ("m.custom", "customwidget") identify nothing — only a
+  // widget-specific type (e.g. "net.nordeck.whiteboard") is evidence.
+  if (w.type && !GENERIC_WIDGET_TYPES.has(w.type)) {
+    return CATALOG.find((a) => a.type === w.type && !a.custom);
+  }
+  return undefined;
+}

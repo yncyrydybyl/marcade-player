@@ -40,14 +40,14 @@ import {
 } from "./matrix/api";
 // Rooms load progressively (accounts can have thousands of rooms); track how many.
 import { resolveWidgetUrl } from "./widget/template";
-import { ensureWidgetTemplate, type WidgetApp } from "./apps/catalog";
+import { ensureWidgetTemplate, type WidgetApp, catalogAppForWidget } from "./apps/catalog";
 import type { DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
 import { widgetUrlProblem } from "./widget/urlcheck";
 import { RoomsTab } from "./tabs/RoomsTab";
 // Stale-while-revalidate room list: the last scan is cached locally per user.
 import { clearRoomsCache, createThrottledRoomsSaver, loadRoomsCache } from "./tabs/roomsCache";
-import { widgetIconSources } from "./widget/icon";
+import { mxcToAuthedThumbnailUrl, widgetIconSources } from "./widget/icon";
 import { WidgetIcon } from "./ui/WidgetIcon";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
@@ -1453,7 +1453,13 @@ export function App() {
                     onClick={() => setActiveWidgetKey(o.key)}
                   >
                     {/* Widget icon: avatar → origin favicon → glyph (never breaks layout). */}
-                    <WidgetIcon sources={widgetIconSources(o, sessionHomeserver)} size={16} />
+                    <WidgetIcon
+                      sources={widgetIconSources(o, sessionHomeserver)}
+                      authedSrc={o.avatarUrl ? mxcToAuthedThumbnailUrl(o.avatarUrl, sessionHomeserver) : null}
+                      getToken={sessionInfo?.getToken}
+                      emoji={catalogAppForWidget(o)?.emoji}
+                      size={16}
+                    />
                     {o.name}
                   </button>
                   <button
@@ -1621,6 +1627,7 @@ export function App() {
             total={roomsProgress.total}
             loaded={roomsProgress.loaded}
             homeserver={sessionHomeserver}
+            getToken={sessionInfo?.getToken}
             onRefresh={refreshRooms}
             onOpen={openWidget}
           />

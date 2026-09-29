@@ -67,3 +67,34 @@ export function widgetIconSources(
   if (favicon) out.push(favicon);
   return out;
 }
+
+/**
+ * The AUTHENTICATED thumbnail endpoint (MSC3916 / Matrix v1.11,
+ * `/_matrix/client/v1/media/thumbnail`). Modern Synapse serves new media only
+ * here, with a bearer token — which a bare <img> cannot send. ui/MediaImage.tsx
+ * fetches it with the session token and renders a blob: URL. Same mxc
+ * validation as {@link mxcToThumbnailUrl}.
+ */
+export function mxcToAuthedThumbnailUrl(
+  mxc: string,
+  baseUrl: string,
+  size: number = ICON_THUMB_PX,
+): string | null {
+  const m = /^mxc:\/\/([^/]+)\/([^/?#]+)$/.exec(mxc);
+  if (!m || !baseUrl) return null;
+  const [, server, mediaId] = m;
+  return (
+    `${baseUrl.replace(/\/+$/, "")}/_matrix/client/v1/media/thumbnail/` +
+    `${encodeURIComponent(server)}/${encodeURIComponent(mediaId)}` +
+    `?width=${size}&height=${size}&method=crop`
+  );
+}
+
+/** Hostname of the widget's URL for a human subtitle ("neoboard.example"), or "". */
+export function widgetHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return "";
+  }
+}
