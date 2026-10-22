@@ -1005,6 +1005,26 @@ export function App() {
     });
   }, []);
 
+  // Adding an app from the Apps tab is a two-part intent: install the widget AND
+  // go use it. Landing back on the catalog with the dialog gone gives the user no
+  // evidence anything happened — so the room's new widget opens right away, the
+  // same ending the deep-link path (loadWidgetByUrl) already has.
+  const handleAppAdded = useCallback(
+    (roomId: string, widget: DiscoveredWidget) => {
+      // Leaving the widget view later lands on Rooms, where the widget now lives.
+      setTab("rooms");
+      void (async () => {
+        // Open first, re-scan after: on a large account the room scan is a
+        // multi-minute /sync, and running it alongside the widget handshake only
+        // starves the thing the user is actually waiting for. openWidget reports
+        // its own failures, so the refresh runs either way.
+        await openWidget(roomId, widget);
+        void refreshRooms();
+      })();
+    },
+    [openWidget, refreshRooms],
+  );
+
   // Keep the address bar in sync with the ACTIVE widget: the URL always is the
   // shareable deep-link for what's on screen (`?widget=…&room=…`), and reverts
   // to the plain path when no widget view is shown. replaceState: no history spam.
@@ -1633,7 +1653,7 @@ export function App() {
           />
         )}
 
-        {tab === "apps" && <AppsTab session={sessionInfo} rooms={rooms} onAdded={refreshRooms} />}
+        {tab === "apps" && <AppsTab session={sessionInfo} rooms={rooms} onAdded={handleAppAdded} />}
 
         {tab === "wishes" && <WishesTab />}
 
