@@ -53,10 +53,17 @@ const SANDBOX =
  * any user consent — which breaks call widgets (Element Call). Same list
  * Element Web delegates to widgets; the browser's own permission prompt for
  * the widget origin still applies on top.
+ *
+ * `fullscreen` is in the list (and `allowFullScreen` on the element, the legacy
+ * form browsers still key off) because a widget's own fullscreen button calls
+ * `requestFullscreen()` on its document: without the grant that rejects with
+ * "Disallowed by permissions policy", and NeoBoard — which logs and swallows the
+ * error — just shows a button that does nothing. On a phone that button is the
+ * difference between a usable presentation and none.
  */
 const IFRAME_ALLOW =
   "camera; microphone; autoplay; encrypted-media; display-capture; " +
-  "clipboard-write; screen-wake-lock; speaker-selection";
+  "clipboard-write; screen-wake-lock; speaker-selection; fullscreen";
 
 /**
  * Consent decisions are keyed by ORIGIN + widgetId, not widgetId alone: the
@@ -466,12 +473,23 @@ export function RoomWidget(props: {
         title={props.widgetId}
         sandbox={SANDBOX}
         allow={IFRAME_ALLOW}
+        allowFullScreen
         referrerPolicy="no-referrer"
         src={props.resolvedUrl}
-        // Fill the focused-widget container. Floor at 600px tall: the
-        // matrix-widget-toolkit refuses to run in a viewport below ~600px
-        // ("Mobile clients are not supported").
-        style={{ flex: 1, width: "100%", height: "100%", minHeight: 600, border: 0, display: "block" }}
+        // Fill the focused-widget container, and nothing more. There used to be
+        // a 600px floor here, on the belief that matrix-widget-toolkit refuses a
+        // viewport below ~600px. That belief was wrong and the floor was the
+        // actual phone bug: the toolkit never measures the viewport (verified
+        // running NeoBoard in a 500x186 frame), and because the app shell is
+        // min-height based, a widget that could not shrink pushed the DOCUMENT
+        // past the screen instead of fitting in it.
+        //
+        // The "Mobile clients are not supported" screen that story came from is
+        // a HANDSHAKE-failure screen with a misleading name: the toolkit shows it
+        // when the client substituted `$matrix_room_id` but `widgetId`/
+        // `parentUrl` never arrived usable (see the duplicate-widgetId note in
+        // apps/catalog.ts, which is the real way to trigger it).
+        style={{ flex: 1, width: "100%", height: "100%", border: 0, display: "block" }}
       />
       {dialog}
     </div>
