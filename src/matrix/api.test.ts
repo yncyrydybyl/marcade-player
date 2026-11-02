@@ -4,8 +4,8 @@
  * — including "session has expired" — into response bodies that get
  * interpolated into other error messages).
  */
-import { describe, expect, it } from "vitest";
-import { AuthExpiredError, isAuthExpiredError } from "./api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AuthExpiredError, isAuthExpiredError, joinRoom, type SessionInfo } from "./api";
 
 describe("isAuthExpiredError", () => {
   it("recognizes the thrown class", () => {
@@ -26,5 +26,24 @@ describe("isAuthExpiredError", () => {
     expect(isAuthExpiredError(null)).toBe(false);
     expect(isAuthExpiredError(undefined)).toBe(false);
     expect(isAuthExpiredError({ code: "other" })).toBe(false);
+  });
+});
+
+describe("joinRoom", () => {
+  const session = { baseUrl: "https://hs.example", userId: "@me:example.org", deviceId: "D", getToken: async () => "tok" } as unknown as SessionInfo;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("joins (or accepts the invite) over federation via the room's server", async () => {
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    await joinRoom(session, "!abc:other.example");
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://hs.example/_matrix/client/v3/join/!abc%3Aother.example?server_name=other.example");
+    expect(init.method).toBe("POST");
+  });
+
+  it("says plainly when there is no invite", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"errcode":"M_FORBIDDEN"}', { status: 403 })));
+    await expect(joinRoom(session, "!abc:other.example")).rejects.toThrow(/not invited/);
   });
 });

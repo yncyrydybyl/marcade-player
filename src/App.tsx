@@ -35,6 +35,7 @@ import {
   isAuthExpiredError,
   listRooms,
   listRoomsViaSync,
+  joinRoom,
   type RoomSummary,
   type SessionInfo,
 } from "./matrix/api";
@@ -1041,6 +1042,9 @@ export function App() {
         // parameter template appended, matching Apps-tab installs — otherwise the
         // resolved iframe URL lacks the matrix_* params and the widget rejects it.
         const templatedUrl = ensureWidgetTemplate(rawUrl.trim());
+        // A deep link to a room we were only invited to (or have not joined) has to
+        // join first: reading its widgets and syncing it both need membership.
+        if (roomId?.trim()) await joinRoom(sessionInfo, roomId.trim());
         const target = roomId?.trim() || (await createRoom(sessionInfo, "Widget"));
         // Reuse an already-installed widget with the SAME url — the address bar
         // doubles as the deep-link now, so reloading/sharing it must reopen the
