@@ -20,7 +20,10 @@ import type { RefObject } from "react";
 export type SignInMethod = "choose" | "qr" | "sso";
 
 export interface HomeserverField {
+  /** What the user typed; "" means the default shown as {@link placeholder}. */
   value: string;
+  /** The deployment's default homeserver, used while the field is empty. */
+  placeholder: string;
   onChange(v: string): void;
   onBlur(): void;
   status: { kind: "checking" | "error"; text: string } | null;
@@ -76,6 +79,8 @@ const PHASE_LABEL: Record<string, string> = {
 };
 
 function HomeserverInput({ hs, testId = "homeserver-input" }: { hs: HomeserverField; testId?: string }) {
+  const typed = hs.value.trim() || hs.placeholder;
+  const note = hs.status?.text ?? (hs.resolved && hs.resolved !== `https://${typed}` ? hs.resolved : "");
   return (
     <label className="mc-hs-row">
       <span className="mc-block-label">Homeserver</span>
@@ -89,20 +94,18 @@ function HomeserverInput({ hs, testId = "homeserver-input" }: { hs: HomeserverFi
         spellCheck={false}
         autoCapitalize="none"
         inputMode="url"
-        placeholder="example.org"
+        placeholder={hs.placeholder}
       />
-      {hs.status ? (
-        <span
-          className={`mc-hs-status${hs.status.kind === "error" ? " mc-hs-status-error" : ""}`}
-          data-testid="homeserver-status"
-        >
-          {hs.status.text}
-        </span>
-      ) : hs.resolved && hs.resolved !== `https://${hs.value.trim()}` ? (
-        <span className="mc-hs-status" data-testid="homeserver-status">
-          {hs.resolved}
-        </span>
-      ) : null}
+      {/* Always rendered, one line reserved: the lookup starts on blur, i.e. on
+          the mousedown of "Continue", and a line appearing here pushed the
+          button away before mouseup, so that first click got lost. */}
+      <span
+        className={`mc-hs-status${hs.status?.kind === "error" ? " mc-hs-status-error" : ""}`}
+        data-testid={note ? "homeserver-status" : undefined}
+        aria-live="polite"
+      >
+        {note}
+      </span>
     </label>
   );
 }
@@ -269,7 +272,10 @@ export function SignInScreen(props: SignInScreenProps) {
 
               <div className="mc-hs-inline">
                 <span className="mc-muted">
-                  Using <span data-testid="qr-homeserver">{homeserver.resolved || homeserver.value}</span>
+                  Using{" "}
+                  <span data-testid="qr-homeserver">
+                    {homeserver.resolved || homeserver.value.trim() || homeserver.placeholder}
+                  </span>
                 </span>
                 <button
                   type="button"
@@ -288,7 +294,6 @@ export function SignInScreen(props: SignInScreenProps) {
                     className="mc-btn mc-btn-secondary mc-btn-inline"
                     data-testid="qr-restart"
                     onClick={props.onRestartQr}
-                    disabled={!homeserver.value.trim()}
                   >
                     Use this server
                   </button>
@@ -313,7 +318,7 @@ export function SignInScreen(props: SignInScreenProps) {
                 className="mc-btn mc-btn-primary"
                 data-testid="sso-continue"
                 onClick={props.onStartSso}
-                disabled={busy || !homeserver.value.trim()}
+                disabled={busy}
               >
                 {busy ? "Signing in…" : "Continue"}
               </button>

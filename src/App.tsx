@@ -51,7 +51,14 @@ import { mxcToAuthedThumbnailUrl, widgetIconSources } from "./widget/icon";
 import { WidgetIcon } from "./ui/WidgetIcon";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
-import { clientHomeserver, getHomeserver, setHomeserver } from "./config";
+import {
+  HOMESERVER,
+  HOMESERVER_PLACEHOLDER,
+  clientHomeserver,
+  getHomeserver,
+  getSavedHomeserver,
+  setHomeserver,
+} from "./config";
 import { discoverHomeserver, type DiscoveredHomeserver } from "./matrix/wellKnown";
 import { SignInScreen, type SignInMethod } from "./ui/SignInScreen";
 import { UnlockScreen } from "./ui/UnlockScreen";
@@ -235,9 +242,12 @@ export function App() {
   const [authExpired, setAuthExpired] = useState<null | { soft: boolean }>(null);
 
   // Login flow state. The homeserver is the user's pick on the login card
-  // (remembered per browser), seeded from the deployment default. The QR
-  // rendezvous session is created THERE, so it must be right before scanning.
-  const [homeserverInput, setHomeserverInput] = useState<string>(() => getHomeserver());
+  // (remembered per browser); an empty field means the deployment default,
+  // which the field shows as its placeholder (a pre-filled value got typed
+  // into). The QR rendezvous session is created THERE, so it must be right
+  // before scanning.
+  const [homeserverInput, setHomeserverInput] = useState<string>(() => getSavedHomeserver());
+  const homeserverTarget = homeserverInput.trim() || HOMESERVER;
   // Sign-in screen step (ADR 0012) + QR cancel/restart plumbing: aborting the
   // pending generate() is how "back" and "use another server" work.
   const [signInMethod, setSignInMethod] = useState<SignInMethod>("choose");
@@ -251,7 +261,7 @@ export function App() {
   const [hsStatus, setHsStatus] = useState<{ kind: "checking" | "error"; text: string } | null>(null);
   const hsDiscovery = useRef<Promise<DiscoveredHomeserver> | null>(null);
   const resolveHomeserver = useCallback(async (): Promise<DiscoveredHomeserver> => {
-    const input = homeserverInput.trim();
+    const input = homeserverTarget;
     if (hsResolved && hsResolved.input === input) return hsResolved;
     if (!hsDiscovery.current) {
       setHsStatus({ kind: "checking", text: "Looking up homeserver…" });
@@ -270,8 +280,8 @@ export function App() {
         });
     }
     return hsDiscovery.current;
-  }, [homeserverInput, hsResolved]);
-  const loginHomeserver = hsResolved && hsResolved.input === homeserverInput.trim() ? hsResolved.baseUrl : "";
+  }, [homeserverTarget, hsResolved]);
+  const loginHomeserver = hsResolved && hsResolved.input === homeserverTarget ? hsResolved.baseUrl : "";
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrImage, setQrImage] = useState<string>("");
   const [submitCode, setSubmitCode] = useState<((code: number) => Promise<void>) | null>(null);
@@ -1244,6 +1254,7 @@ export function App() {
           error={error}
           homeserver={{
             value: homeserverInput,
+            placeholder: HOMESERVER_PLACEHOLDER,
             onChange: (v) => {
               setHomeserverInput(v);
               setHsStatus(null);
