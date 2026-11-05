@@ -1536,6 +1536,7 @@ export function App() {
                   ffi={o.ffi}
                   room={o.room}
                   widgetId={o.widgetId}
+                  widgetName={o.name}
                   resolvedUrl={o.url}
                   waitForIframeLoad={o.waitForIframeLoad}
                   rtcTransports={rtcTransports}
