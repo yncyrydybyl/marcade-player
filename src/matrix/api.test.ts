@@ -82,3 +82,30 @@ describe("roomSummaryFromState — names", () => {
     expect(roomSummaryFromState([], "!r", ME, summary).name).toBe("@a:x");
   });
 });
+
+describe("roomSummaryFromState — avatars", () => {
+  it("reads m.room.avatar and accepts only mxc:// URIs", () => {
+    const named = state("m.room.name", { name: "Announcements" });
+    expect(
+      roomSummaryFromState([named, state("m.room.avatar", { url: "mxc://x/abc" })], "!r", ME).avatarUrl,
+    ).toBe("mxc://x/abc");
+    expect(
+      roomSummaryFromState([named, state("m.room.avatar", { url: "https://evil.example/p.png" })], "!r", ME)
+        .avatarUrl,
+    ).toBeUndefined();
+  });
+
+  it("uses the other member's avatar for a 1:1 room without one", () => {
+    const events = [member(ME, "join", 1), member("@a:x", "join", 2, { avatar_url: "mxc://x/alice" })];
+    expect(roomSummaryFromState(events, "!dm", ME).avatarUrl).toBe("mxc://x/alice");
+  });
+
+  it("does not borrow a member avatar for a group room", () => {
+    const events = [
+      member(ME, "join", 1),
+      member("@a:x", "join", 2, { avatar_url: "mxc://x/alice" }),
+      member("@b:x", "join", 3),
+    ];
+    expect(roomSummaryFromState(events, "!r", ME).avatarUrl).toBeUndefined();
+  });
+});

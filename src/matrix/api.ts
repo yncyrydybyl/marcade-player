@@ -195,6 +195,8 @@ function widgetsFromState(events: StateEvent[]): DiscoveredWidget[] {
 /** At most this many heroes name a room (the spec's "first 5 members"). */
 const MAX_HEROES = 5;
 
+const MXC_RE = /^mxc:\/\/[^/]+\/[^/?#]+$/;
+
 function nonEmpty(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v : undefined;
 }
@@ -217,23 +219,28 @@ function heroesToName(names: string[], others: number): string {
 }
 
 /**
- * Display name for a room row, from its state events:
+ * Display name + avatar for a room row, from its state events:
  * `m.room.name` → `m.room.canonical_alias` → the room's heroes (DMs and other
  * unnamed rooms) → the room id when the state says nothing at all.
  *
  * Heroes come from the `/sync` room `summary` when given (the server picks them;
  * lazy-loading delivers their member events), else from the member events in a
- * full `/state` response (joined/invited first, oldest first).
+ * full `/state` response (joined/invited first, oldest first). The avatar is
+ * `m.room.avatar`, else — for a 1:1 room — the other member's avatar, like
+ * Element. Only mxc:// URIs are returned; the UI fetches them as authenticated
+ * thumbnails.
  */
 export function roomSummaryFromState(
   events: readonly StateEvent[],
   roomId: string,
   ownUserId: string,
   summary?: SyncRoomSummary,
-): { name: string } {
+): { name: string; avatarUrl?: string } {
   const named = (type: string) => events.find((e) => e.type === type && e.state_key === "")?.content;
+  const roomAvatar = nonEmpty(named("m.room.avatar")?.url);
+  const avatarUrl = roomAvatar && MXC_RE.test(roomAvatar) ? roomAvatar : undefined;
   const name = nonEmpty(named("m.room.name")?.name) ?? nonEmpty(named("m.room.canonical_alias")?.alias);
-  if (name) return { name };
+  if (name) return { name, avatarUrl };
 
   const members = events.filter((e) => e.type === "m.room.member" && e.state_key !== ownUserId);
   const memberOf = (userId: string) => members.find((e) => e.state_key === userId);
@@ -249,7 +256,7 @@ export function roomSummaryFromState(
     const invited = summary["m.invited_member_count"];
     // Counts include the user; without them, the heroes are all we know.
     const counted = typeof joined === "number" || typeof invited === "number";
-    if (!counted && heroIds.length === 0) return { name: roomId };
+    if (!counted && heroIds.length === 0) return { name: roomId, avatarUrl };
     others = counted ? (joined ?? 0) + (invited ?? 0) - 1 : heroIds.length;
   } else {
     const byAge = (a: StateEvent, b: StateEvent) =>
@@ -261,12 +268,17 @@ export function roomSummaryFromState(
     others = present.length;
     // No state at all (fetch failed): don't claim the room is empty.
     if (heroIds.length === 0 && !events.some((e) => e.type === "m.room.member")) {
-      return { name: roomId };
+      return { name: roomId, avatarUrl };
     }
   }
 
   const heroNames = heroIds.map((id) => nonEmpty(memberOf(id)?.content.displayname) ?? id);
-  return { name: heroesToName(heroNames, others) };
+  let dmAvatar: string | undefined;
+  if (!avatarUrl && others === 1 && heroIds.length === 1) {
+    const a = nonEmpty(memberOf(heroIds[0])?.content.avatar_url);
+    if (a && MXC_RE.test(a)) dmAvatar = a;
+  }
+  return { name: heroesToName(heroNames, others), avatarUrl: avatarUrl ?? dmAvatar };
 }
 
 /** Progress snapshot while {@link listRooms} streams rooms in. */
@@ -338,8 +350,8 @@ export async function listRooms(
 }
 
 /**
- * Sync filter that returns, for every joined room, just its widget and name
- * state (plus the heroes' member events) and no timeline or other noise.
+ * Sync filter that returns, for every joined room, just its widget, name and
+ * avatar state (plus the heroes' member events) and no timeline or other noise.
  * One `/sync` replaces thousands of per-room `/state` calls when surfacing
  * widget rooms across a large account.
  */
@@ -358,6 +370,7 @@ const WIDGET_SCAN_FILTER = {
         ...WIDGET_STATE_TYPES,
         "m.room.name",
         "m.room.canonical_alias",
+        "m.room.avatar",
         "m.room.member",
       ],
     },
