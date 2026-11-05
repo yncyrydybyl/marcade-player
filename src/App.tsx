@@ -41,7 +41,7 @@ import {
 // Rooms load progressively (accounts can have thousands of rooms); track how many.
 import { resolveWidgetUrl } from "./widget/template";
 import { ensureWidgetTemplate, type WidgetApp, catalogAppForWidget } from "./apps/catalog";
-import type { DiscoveredWidget } from "./widget/discovery";
+import { widgetDisplayName, type DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
 import { widgetUrlProblem } from "./widget/urlcheck";
 import { RoomsTab } from "./tabs/RoomsTab";
@@ -173,8 +173,10 @@ interface OpenWidgetState {
   url: string;
   /** Raw (template) URL — what the shareable deep-link carries. */
   rawUrl: string;
-  /** Display label for the tab (room name, falling back to the room id). */
+  /** Tab label: the widget's own name (widgetDisplayName). */
   name: string;
+  /** The room's name (falling back to its id), shown in the tab's tooltip. */
+  roomName: string;
   /** mxc:// icon from the widget event (data.avatar_url), for the tab strip. */
   avatarUrl?: string;
   /** Raw `waitForIframeLoad` from the widget event — diagnostic only (driver.ts). */
@@ -399,7 +401,18 @@ export function App() {
         const waitForIframeLoad = p.get("waitForIframeLoad") !== "false";
         const key = `${roomId}::${widgetId}`;
         setOpenWidgets([
-          { key, ffi, room, roomId, widgetId, url, rawUrl: widgetUrl, name: roomId, waitForIframeLoad },
+          {
+            key,
+            ffi,
+            room,
+            roomId,
+            widgetId,
+            url,
+            rawUrl: widgetUrl,
+            name: widgetDisplayName({ widgetId, rawUrl: widgetUrl }),
+            roomName: roomId,
+            waitForIframeLoad,
+          },
         ]);
         setActiveWidgetKey(key);
       }
@@ -976,7 +989,10 @@ export function App() {
         u.searchParams.set("widgetId", w.widgetId);
         u.searchParams.set("parentUrl", cleanParentUrl());
         const url = u.toString();
-        const name = rooms.find((r) => r.id === roomId)?.name || w.name || roomId;
+        // Label the tab with the WIDGET: two widgets of one room must not share
+        // a label; the room name goes in the tooltip.
+        const name = widgetDisplayName(w, catalogAppForWidget(w)?.name);
+        const roomName = rooms.find((r) => r.id === roomId)?.name || roomId;
         setOpenWidgets((prev) =>
           prev.some((o) => o.key === key)
             ? prev
@@ -991,6 +1007,7 @@ export function App() {
                   url,
                   rawUrl: w.rawUrl,
                   name,
+                  roomName,
                   avatarUrl: w.avatarUrl,
                   waitForIframeLoad: w.waitForIframeLoad,
                 },
@@ -1460,7 +1477,7 @@ export function App() {
                     role="tab"
                     aria-selected={o.key === activeWidgetKey}
                     className="mc-wtab-btn"
-                    title={o.roomId}
+                    title={`${o.name} · ${o.roomName}`}
                     onClick={() => setActiveWidgetKey(o.key)}
                   >
                     {/* Widget icon: avatar → origin favicon → glyph (never breaks layout). */}
