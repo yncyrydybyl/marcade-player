@@ -6453,6 +6453,21 @@ api.on("ready", async () => {
     status(`error:${String(e)}`);
   }
 });
+var EXTRA_EVENT = "net.nordeck.marcade.extra";
+var extraStatus = (msg) => {
+  document.getElementById("extra").textContent = msg;
+};
+document.getElementById("request-extra").addEventListener("click", async () => {
+  try {
+    extraStatus("requesting");
+    api.requestCapabilityToSendEvent(EXTRA_EVENT);
+    await api.updateRequestedCapabilities();
+    const res = await api.sendRoomEvent(EXTRA_EVENT, { marcade: "renegotiated" });
+    extraStatus(`sent:${res.event_id ?? "ok"}`);
+  } catch (e) {
+    extraStatus(`error:${String(e)}`);
+  }
+});
 api.start();
 void api.sendContentLoaded();
 /*! Bundled license information:

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FALLBACK_AFTER_LOAD_MS, FALLBACK_CAP_MS, runWidgetPump } from "./driver";
+import { capsFromStrings } from "./capabilities";
 import type { Ffi } from "../matrix/ffi";
 
 /**
@@ -64,7 +65,7 @@ describe("runWidgetPump lifecycle", () => {
           data: { api: "fromWidget", action: "supported_api_versions" },
         } as unknown as MessageEvent),
       );
-    const dispose = runWidgetPump({
+    const { dispose } = runWidgetPump({
       ffi,
       room: {},
       widgetId: "w",
@@ -190,6 +191,9 @@ describe("runWidgetPump MSC4515 shim", () => {
     mode?: PumpOpts["mode"];
     approved?: PumpOpts["approved"];
     rtcTransports?: PumpOpts["rtcTransports"];
+    capabilityExtras?: PumpOpts["capabilityExtras"];
+    onCapabilitiesRenegotiated?: PumpOpts["onCapabilitiesRenegotiated"];
+    onCapabilitiesGranted?: PumpOpts["onCapabilitiesGranted"];
     /** JSON strings handle.recv() yields in order; afterwards it hangs. */
     recvQueue?: string[];
   } = {}) {
@@ -226,7 +230,7 @@ describe("runWidgetPump MSC4515 shim", () => {
       winListeners.message?.forEach((fn) =>
         fn({ source: contentWindow, origin: WIDGET_ORIGIN, data } as unknown as MessageEvent),
       );
-    const dispose = runWidgetPump({
+    const pump = runWidgetPump({
       ffi,
       room: {},
       widgetId: "w",
@@ -235,8 +239,11 @@ describe("runWidgetPump MSC4515 shim", () => {
       mode: overrides.mode ?? "strict",
       approved: overrides.approved,
       rtcTransports: overrides.rtcTransports,
+      capabilityExtras: overrides.capabilityExtras,
+      onCapabilitiesRenegotiated: overrides.onCapabilitiesRenegotiated,
+      onCapabilitiesGranted: overrides.onCapabilitiesGranted,
     });
-    return { driver, handle, dispose, fire, posted };
+    return { driver, handle, dispose: pump.dispose, pump, fire, posted, ffi };
   }
 
   const rtcRequest = {
@@ -330,7 +337,8 @@ describe("runWidgetPump MSC4515 shim", () => {
     expect(posted).toHaveLength(1);
     const versions = (posted[0].data.response as { supported_versions: string[] })
       .supported_versions;
-    expect(versions).toEqual(["0.0.1", "0.0.2", "org.matrix.msc4515"]);
+    // MSC2974 rides along: the pump answers that one too, always.
+    expect(versions).toEqual(["0.0.1", "0.0.2", "org.matrix.msc2974", "org.matrix.msc4515"]);
   });
 
   it("does not duplicate the version string when the machine already advertises it", async () => {
@@ -348,10 +356,10 @@ describe("runWidgetPump MSC4515 shim", () => {
     const versions = (posted[0].data.response as { supported_versions: string[] })
       .supported_versions;
     expect(versions.filter((v) => v === "org.matrix.msc4515")).toHaveLength(1);
-    expect(versions).toEqual(["0.0.1", "org.matrix.msc4515"]);
+    expect(versions).toEqual(["0.0.1", "org.matrix.msc4515", "org.matrix.msc2974"]);
   });
 
-  it("leaves supported_api_versions untouched when rtcTransports is not configured", async () => {
+  it("does not advertise MSC4515 when rtcTransports is not configured", async () => {
     const versionsMsg = {
       action: "supported_api_versions",
       response: { supported_versions: ["0.0.1", "0.0.2"] },
@@ -360,7 +368,177 @@ describe("runWidgetPump MSC4515 shim", () => {
     fire({ api: "fromWidget", action: "supported_api_versions" });
     await flush();
     expect(posted).toHaveLength(1);
-    expect(posted[0].data).toEqual(versionsMsg); // passes through unmodified
+    const versions = (posted[0].data.response as { supported_versions: string[] })
+      .supported_versions;
+    expect(versions).not.toContain("org.matrix.msc4515");
+    // MSC2974 does not depend on a provider — the pump always answers it.
+    expect(versions).toEqual(["0.0.1", "0.0.2", "org.matrix.msc2974"]);
+  });
+});
+
+/**
+ * MSC2974 renegotiation shim (see RENEGOTIATE_CAPABILITIES in driver.ts): the
+ * vendored 0.18 machine advertises `org.matrix.msc2974` but has no handler for
+ * the action, so the pump answers it. The contract:
+ * - the request is acked immediately and NEVER forwarded (the machine would
+ *   reply "unknown action" and the widget would see two answers to one request);
+ * - the raw capability strings reach the UI, which owns the consent decision;
+ * - `notifyCapabilities` can push the outcome to a widget that is blocked on it,
+ *   and the widget's ack for that is swallowed rather than fed to the machine;
+ * - `capabilityExtras` widens what the machine is offered at handshake time,
+ *   still bounded by `approved`.
+ */
+describe("runWidgetPump MSC2974 renegotiation", () => {
+  const winListeners: Record<string, Set<EventListener>> = {};
+  const WIDGET_ORIGIN = "https://widget.example";
+  const RENEGOTIATE = "org.matrix.msc2974.request_capabilities";
+  const SEND_BOARD = "org.matrix.msc2762.send.state_event:net.nordeck.whiteboard";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    (globalThis as unknown as { window: unknown }).window = {
+      addEventListener: (t: string, fn: EventListener) => (winListeners[t] ??= new Set()).add(fn),
+      removeEventListener: (t: string, fn: EventListener) => winListeners[t]?.delete(fn),
+    };
+  });
+  afterEach(() => {
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+    delete (globalThis as unknown as { window?: unknown }).window;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  type PumpOpts = Parameters<typeof runWidgetPump>[0];
+
+  function startPump(overrides: {
+    approved?: PumpOpts["approved"];
+    capabilityExtras?: PumpOpts["capabilityExtras"];
+    onCapabilitiesRenegotiated?: PumpOpts["onCapabilitiesRenegotiated"];
+    onCapabilitiesGranted?: PumpOpts["onCapabilitiesGranted"];
+  } = {}) {
+    const driver = {
+      run: vi.fn(() => new Promise<void>(() => {})),
+      uniffiDestroy: vi.fn(),
+    };
+    const handle = {
+      send: vi.fn(async () => {}),
+      recv: vi.fn(() => new Promise<string | undefined>(() => {})),
+      uniffiDestroy: vi.fn(),
+    };
+    const ffi = { makeWidgetDriver: vi.fn(() => ({ driver, handle })) } as unknown as Ffi;
+    const posted: { data: Record<string, unknown>; target: string }[] = [];
+    const contentWindow = {
+      postMessage: vi.fn((data: Record<string, unknown>, target: string) =>
+        posted.push({ data, target }),
+      ),
+    };
+    const iframe = {
+      contentWindow,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as HTMLIFrameElement;
+    const fire = (data: unknown) =>
+      winListeners.message?.forEach((fn) =>
+        fn({ source: contentWindow, origin: WIDGET_ORIGIN, data } as unknown as MessageEvent),
+      );
+    const pump = runWidgetPump({
+      ffi,
+      room: {},
+      widgetId: "w",
+      resolvedUrl: `${WIDGET_ORIGIN}/`,
+      iframe,
+      mode: "strict",
+      ...overrides,
+    });
+    /** The capabilities provider the pump handed the rust driver. */
+    const acquire = () => {
+      const call = driver.run.mock.calls[0] as unknown as
+        | [unknown, { acquireCapabilities: (c: unknown) => unknown }]
+        | undefined;
+      return call?.[1].acquireCapabilities;
+    };
+    return { pump, fire, posted, handle, acquire };
+  }
+
+  const renegotiateRequest = (capabilities: string[]) => ({
+    api: "fromWidget",
+    requestId: "r-reneg",
+    widgetId: "w",
+    action: RENEGOTIATE,
+    data: { capabilities },
+  });
+
+  it("acks the request without forwarding it to the machine", () => {
+    const { fire, posted, handle } = startPump();
+    fire(renegotiateRequest([SEND_BOARD]));
+    const ack = posted.find((p) => p.data.action === RENEGOTIATE);
+    expect(ack).toBeDefined();
+    expect(ack!.data.response).toEqual({});
+    expect(ack!.data.requestId).toBe("r-reneg");
+    expect(ack!.target).toBe(WIDGET_ORIGIN);
+    // Never handed to the 0.18 machine — it has no arm for this action.
+    expect(handle.send).not.toHaveBeenCalled();
+  });
+
+  it("reports the requested capability strings to the host", () => {
+    const seen: string[][] = [];
+    const { fire } = startPump({ onCapabilitiesRenegotiated: (caps) => seen.push(caps) });
+    fire(renegotiateRequest([SEND_BOARD, "io.element.requires_client", 7 as unknown as string]));
+    expect(seen).toEqual([[SEND_BOARD, "io.element.requires_client"]]);
+  });
+
+  it("pushes notify_capabilities and swallows the widget's ack for it", () => {
+    const { pump, fire, posted, handle } = startPump();
+    fire({ api: "fromWidget", action: "supported_api_versions" }); // start the driver
+    handle.send.mockClear();
+    pump.notifyCapabilities([SEND_BOARD], [SEND_BOARD]);
+    const notify = posted.find((p) => p.data.action === "notify_capabilities");
+    expect(notify).toBeDefined();
+    expect(notify!.data.api).toBe("toWidget");
+    expect(notify!.data.data).toEqual({ requested: [SEND_BOARD], approved: [SEND_BOARD] });
+    // The widget acks it like any toWidget request. The machine never issued
+    // the request, so its reply must not be fed back in.
+    fire({ api: "toWidget", requestId: notify!.data.requestId, response: {} });
+    expect(handle.send).not.toHaveBeenCalled();
+  });
+
+  it("offers the machine the runtime extras on top of what the widget asks for", () => {
+    const approved = new Set(["send:state:net.nordeck.whiteboard", "send:msg:m.room.message"]);
+    const { fire, acquire } = startPump({
+      approved,
+      capabilityExtras: capsFromStrings([SEND_BOARD]),
+    });
+    fire({ api: "fromWidget", action: "supported_api_versions" });
+    // The widget restates only its INITIAL request after a reload…
+    const granted = acquire()!({
+      read: [],
+      send: [{ tag: "MessageLikeWithType", inner: { eventType: "m.room.message" } }],
+    }) as { send: { tag: string; inner: Record<string, unknown> }[] };
+    // …yet the machine is offered the mid-session grant too.
+    expect(granted.send.map((f) => f.tag)).toEqual(["MessageLikeWithType", "StateWithType"]);
+    expect(granted.send[1].inner).toEqual({ eventType: "net.nordeck.whiteboard" });
+  });
+
+  it("still withholds an extra the user has not approved", () => {
+    const { fire, acquire } = startPump({
+      approved: new Set<string>(),
+      capabilityExtras: capsFromStrings([SEND_BOARD]),
+    });
+    fire({ api: "fromWidget", action: "supported_api_versions" });
+    const granted = acquire()!({ read: [], send: [] }) as { send: unknown[] };
+    expect(granted.send).toEqual([]);
+  });
+
+  it("reports what the machine was actually granted", () => {
+    const granted: ReadonlySet<string>[] = [];
+    const { fire, acquire } = startPump({
+      approved: new Set(["send:state:net.nordeck.whiteboard"]),
+      capabilityExtras: capsFromStrings([SEND_BOARD]),
+      onCapabilitiesGranted: (g) => granted.push(g),
+    });
+    fire({ api: "fromWidget", action: "supported_api_versions" });
+    acquire()!({ read: [], send: [] });
+    expect([...granted[0]]).toEqual(["send:state:net.nordeck.whiteboard"]);
   });
 });
 

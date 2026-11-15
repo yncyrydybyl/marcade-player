@@ -7,6 +7,15 @@
   <body>
     <h1>Test widget</h1>
     <p>status: <span id="status" data-testid="widget-status">init</span></p>
+    <!-- MSC2974: ask for a capability AFTER the handshake, the way a real widget
+         does when a feature that needs new event types is switched on. Driven by
+         a button so the M1 flow above stays untouched. -->
+    <p>
+      <button id="request-extra" data-testid="widget-request-extra" type="button">
+        Request extra capability
+      </button>
+      extra: <span id="extra" data-testid="widget-extra-status">idle</span>
+    </p>
     <script type="module" src="./widget.js"></script>
   </body>
 </html>

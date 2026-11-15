@@ -23,6 +23,8 @@ export function ConsentDialog(props: {
    */
   origin: string;
   requested: readonly RequestedCapability[];
+  /** Extra line of context, e.g. for a request made by an already-running widget. */
+  note?: string;
   onDecision: (approved: Set<string>) => void;
 }) {
   // Everything starts checked; the user unticks what they want to withhold.
@@ -64,6 +66,11 @@ export function ConsentDialog(props: {
           is asking for the following permissions in this room. Grant only what you trust;
           you can decline any of them.
         </p>
+        {props.note && (
+          <p style={S.note} data-testid="consent-note">
+            {props.note}
+          </p>
+        )}
         <div style={S.scroll}>
           {groups.map((g) => (
             <fieldset key={g.kind} style={S.group}>
@@ -134,6 +141,7 @@ const S: Record<string, React.CSSProperties> = {
   },
   title: { margin: "0 0 4px", fontSize: 18 },
   subtitle: { margin: "0 0 12px", fontSize: 13, opacity: 0.8 },
+  note: { margin: "0 0 12px", fontSize: 13, opacity: 0.9 },
   scroll: { overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 12 },
   group: { border: "1px solid var(--card-border, #262a34)", borderRadius: 6, padding: "8px 12px", margin: 0 },
   legend: { fontSize: 12, fontWeight: 600, textTransform: "uppercase", opacity: 0.7 },

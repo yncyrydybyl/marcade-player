@@ -5,6 +5,12 @@
  * round-trips, the rust-sdk driver + Marcade's clean-room pump correctly bridged
  * a widget capability into an *encrypted* room. Uses matrix-widget-api (the same
  * lib real widgets like expenses/Nordeck use).
+ *
+ * It also exercises MSC2974 capability RENEGOTIATION on demand: the button asks
+ * for an event type that was not part of the handshake and then tries to send
+ * it. That is the shape NeoBoard uses when a feature is switched on mid-session,
+ * and it is only reachable because the host advertises `org.matrix.msc2974`
+ * (matrix-widget-api refuses a late `requestCapability` otherwise).
  */
 import { WidgetApi, MatrixCapabilities } from "matrix-widget-api";
 
@@ -49,6 +55,28 @@ api.on("ready", async () => {
     status(`sent:${(res as { event_id?: string }).event_id ?? "ok"}`);
   } catch (e) {
     status(`error:${String(e)}`);
+  }
+});
+
+/** An event type deliberately absent from the handshake above. */
+const EXTRA_EVENT = "net.nordeck.marcade.extra";
+const extraStatus = (msg: string) => {
+  document.getElementById("extra")!.textContent = msg;
+};
+
+document.getElementById("request-extra")!.addEventListener("click", async () => {
+  try {
+    extraStatus("requesting");
+    // Throws unless the host advertised MSC2974 — which is the point.
+    api.requestCapabilityToSendEvent(EXTRA_EVENT);
+    await api.updateRequestedCapabilities();
+    // The host may reload us here (it has to, the first time it grants
+    // something new); if it does, this line never runs. On a later attempt the
+    // grant is already in place and the send goes through.
+    const res = await api.sendRoomEvent(EXTRA_EVENT, { marcade: "renegotiated" });
+    extraStatus(`sent:${(res as { event_id?: string }).event_id ?? "ok"}`);
+  } catch (e) {
+    extraStatus(`error:${String(e)}`);
   }
 });
 

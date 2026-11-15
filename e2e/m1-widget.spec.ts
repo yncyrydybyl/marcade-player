@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/fixtures";
 import { createEncryptedRoom, installWidget, passwordLogin, TEST_PASS, TEST_USER } from "./support/homeserver";
 
 /**

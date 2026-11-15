@@ -222,3 +222,137 @@ export function filterCapabilities(
     turnServers: !!caps.turnServers && approved.has(capabilityKey("flag", "turnServers")),
   };
 }
+
+/**
+ * MSC2762/3819/4039/4157 capability STRINGS, spelled exactly as the vendored rust
+ * machine parses them (widget/capabilities.rs). Runtime renegotiation (MSC2974)
+ * is the one place where capabilities reach us as strings instead of as the
+ * structured `WidgetCaps` the FFI hands to `acquireCapabilities`, so this table
+ * has to agree with rust character for character — a spelling the machine does
+ * not recognize is a capability it will never enforce, and approving it here
+ * would be a grant the user sees but the widget never gets.
+ */
+const CAP_READ_EVENT = "org.matrix.msc2762.receive.event";
+const CAP_SEND_EVENT = "org.matrix.msc2762.send.event";
+const CAP_READ_STATE = "org.matrix.msc2762.receive.state_event";
+const CAP_SEND_STATE = "org.matrix.msc2762.send.state_event";
+const CAP_READ_TODEVICE = "org.matrix.msc3819.receive.to_device";
+const CAP_SEND_TODEVICE = "org.matrix.msc3819.send.to_device";
+
+/** Flag capabilities, keyed by their wire string (rust: the `==` arms). */
+const FLAG_BY_STRING: Readonly<Record<string, Flag>> = {
+  "io.element.requires_client": "requiresClient",
+  "org.matrix.msc4157.send.delayed_event": "sendDelayedEvent",
+  "org.matrix.msc4157.update_delayed_event": "updateDelayedEvent",
+  "org.matrix.msc4039.download_file": "downloadFiles",
+  "org.matrix.msc4039.upload_file": "uploadFile",
+  "town.robin.msc3846.turn_servers": "turnServers",
+};
+
+/** One parsed capability string. */
+export type ParsedCapability =
+  | { readonly kind: "read" | "send"; readonly filter: EventFilter }
+  | { readonly kind: "flag"; readonly flag: Flag };
+
+const MSGTYPE_PREFIX = "m.room.message#";
+
+/** rust: parse_message_event_filter */
+function messageFilter(arg: string): EventFilter {
+  return arg.startsWith(MSGTYPE_PREFIX)
+    ? { tag: "RoomMessageWithMsgtype", inner: { msgtype: arg.slice(MSGTYPE_PREFIX.length) } }
+    : { tag: "MessageLikeWithType", inner: { eventType: arg } };
+}
+
+/** rust: parse_state_event_filter (splits on the FIRST `#`). */
+function stateFilter(arg: string): EventFilter {
+  const hash = arg.indexOf("#");
+  return hash < 0
+    ? { tag: "StateWithType", inner: { eventType: arg } }
+    : {
+        tag: "StateWithTypeAndStateKey",
+        inner: { eventType: arg.slice(0, hash), stateKey: arg.slice(hash + 1) },
+      };
+}
+
+/**
+ * Parse one capability string into the same shape the FFI would have handed us.
+ * Returns null for anything the rust machine logs as `Unknown capability` — we
+ * must mirror that, never invent an approval the enforcer will not honor.
+ *
+ * The filters built here are PLAIN objects, not instances of the generated
+ * `WidgetEventFilter` classes. That is safe deliberately: the generated FFI
+ * converter writes a filter by switching on `value.tag` and reading
+ * `value.inner.*` (vendor/src/generated: FfiConverterTypeWidgetEventFilter.write)
+ * and never checks class identity — and the rest of this module has always
+ * treated filters structurally (see the EventFilter doc comment).
+ */
+export function parseCapabilityString(raw: string): ParsedCapability | null {
+  const flag = FLAG_BY_STRING[raw];
+  if (flag) return { kind: "flag", flag };
+  // rust: split_once(':') — the FIRST colon separates name from filter.
+  const colon = raw.indexOf(":");
+  if (colon < 0) return null;
+  const name = raw.slice(0, colon);
+  const arg = raw.slice(colon + 1);
+  switch (name) {
+    case CAP_READ_EVENT:
+      return { kind: "read", filter: messageFilter(arg) };
+    case CAP_SEND_EVENT:
+      return { kind: "send", filter: messageFilter(arg) };
+    case CAP_READ_STATE:
+      return { kind: "read", filter: stateFilter(arg) };
+    case CAP_SEND_STATE:
+      return { kind: "send", filter: stateFilter(arg) };
+    case CAP_READ_TODEVICE:
+      return { kind: "read", filter: { tag: "ToDevice", inner: { eventType: arg } } };
+    case CAP_SEND_TODEVICE:
+      return { kind: "send", filter: { tag: "ToDevice", inner: { eventType: arg } } };
+    default:
+      return null;
+  }
+}
+
+/** The approval key a capability string maps to, or null if unrecognized. */
+export function capabilityKeyOfString(raw: string): string | null {
+  const p = parseCapabilityString(raw);
+  if (!p) return null;
+  return p.kind === "flag" ? capabilityKey("flag", p.flag) : capabilityKey(p.kind, p.filter);
+}
+
+/** Build a `WidgetCaps` from capability strings, ignoring unrecognized ones. */
+export function capsFromStrings(raw: readonly string[]): WidgetCaps {
+  const read: EventFilter[] = [];
+  const send: EventFilter[] = [];
+  const flags: { -readonly [K in Flag]?: boolean } = {};
+  for (const s of raw) {
+    const p = parseCapabilityString(s);
+    if (!p) continue;
+    if (p.kind === "flag") flags[p.flag] = true;
+    else (p.kind === "read" ? read : send).push(p.filter);
+  }
+  return { read, send, ...flags };
+}
+
+/**
+ * Union of two capability requests, de-duplicated by approval key. Used to fold
+ * runtime-granted extras into what the widget asks for at handshake time: a
+ * reloaded widget re-states only its INITIAL capabilities, so without this the
+ * machine would never be told about a capability the user approved mid-session.
+ */
+export function mergeCaps(a: WidgetCaps, b: WidgetCaps): WidgetCaps {
+  const union = (kind: "read" | "send") => {
+    const out: EventFilter[] = [...(a[kind] ?? [])];
+    const seen = new Set(out.map((f) => capabilityKey(kind, f)));
+    for (const f of b[kind] ?? []) {
+      const k = capabilityKey(kind, f);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(f);
+    }
+    return out;
+  };
+  const merged: WidgetCaps = { read: union("read"), send: union("send") };
+  const flags: { -readonly [K in Flag]?: boolean } = {};
+  for (const flag of FLAGS) if (a[flag] || b[flag]) flags[flag] = true;
+  return { ...merged, ...flags };
+}

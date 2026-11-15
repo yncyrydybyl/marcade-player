@@ -11,13 +11,36 @@
  *   2. On the user's decision, persist it and re-run the pump (remounting the
  *      iframe so the widget re-handshakes) with the approved subset.
  * A remembered decision skips the dialog.
+ *
+ * A RUNNING widget can ask for more (MSC2974 — NeoBoard does this when a feature
+ * needing extra event types is switched on). That is a third pass, and it cannot
+ * reuse the handshake: matrix-widget-api answers a second `capabilities` request
+ * with "Capability negotiation already completed", and the rust machine only ever
+ * learns capabilities from a handshake. So a newly granted capability is
+ * remembered as a capability STRING, folded into the next handshake via the
+ * pump's `capabilityExtras`, and the widget is reloaded once to perform it. Every
+ * later open already carries the grant, so the reload happens once per
+ * capability. When there is nothing new to grant — the request is already
+ * covered, or the user declined — the pump answers `notify_capabilities`
+ * directly, because the widget blocks until it hears the outcome.
+ *
+ * INVARIANT: the approved set only ever changes together with an iframe remount
+ * (every write goes through `applyDecision`). Re-running the pump over a LIVE
+ * widget would ask it to re-handshake, which it refuses — leaving the machine
+ * with no capabilities at all.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Ffi, RoomInterface } from "../matrix/ffi";
-import { runWidgetPump } from "./driver";
+import { runWidgetPump, type WidgetPump } from "./driver";
 import { widgetOrigin } from "./origin";
 import { ConsentDialog } from "./ConsentDialog";
-import { AUTO_APPROVED_KEYS, type RequestedCapability } from "./capabilities";
+import {
+  AUTO_APPROVED_KEYS,
+  capabilityKeyOfString,
+  capsFromStrings,
+  listRequestedCapabilities,
+  type RequestedCapability,
+} from "./capabilities";
 import { isDebugEnabled, onDebugChanged } from "../ui/debug";
 
 const SANDBOX =
@@ -30,10 +53,17 @@ const SANDBOX =
  * any user consent — which breaks call widgets (Element Call). Same list
  * Element Web delegates to widgets; the browser's own permission prompt for
  * the widget origin still applies on top.
+ *
+ * `fullscreen` is in the list (and `allowFullScreen` on the element, the legacy
+ * form browsers still key off) because a widget's own fullscreen button calls
+ * `requestFullscreen()` on its document: without the grant that rejects with
+ * "Disallowed by permissions policy", and NeoBoard — which logs and swallows the
+ * error — just shows a button that does nothing. On a phone that button is the
+ * difference between a usable presentation and none.
  */
 const IFRAME_ALLOW =
   "camera; microphone; autoplay; encrypted-media; display-capture; " +
-  "clipboard-write; screen-wake-lock; speaker-selection";
+  "clipboard-write; screen-wake-lock; speaker-selection; fullscreen";
 
 /**
  * Consent decisions are keyed by ORIGIN + widgetId, not widgetId alone: the
@@ -60,6 +90,33 @@ function saveDecision(origin: string, widgetId: string, approved: Set<string>) {
     localStorage.setItem(consentStorageKey(origin, widgetId), JSON.stringify([...approved]));
   } catch {
     /* private-mode / disabled storage: decision just isn't remembered */
+  }
+}
+
+/**
+ * Capability STRINGS granted during a runtime renegotiation, kept next to the
+ * decision and keyed the same way. Strings, not approval keys, because they are
+ * replayed into the next handshake as a capability request — and because that is
+ * the form the widget itself used to ask for them.
+ */
+const extrasStorageKey = (origin: string, widgetId: string) =>
+  `marcade.consent.extra.v1.${origin}|${widgetId}`;
+
+function loadExtras(origin: string, widgetId: string): string[] {
+  try {
+    const raw = localStorage.getItem(extrasStorageKey(origin, widgetId));
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((c): c is string => typeof c === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveExtras(origin: string, widgetId: string, extras: readonly string[]) {
+  try {
+    localStorage.setItem(extrasStorageKey(origin, widgetId), JSON.stringify(extras));
+  } catch {
+    /* private-mode / disabled storage: the grant just isn't remembered */
   }
 }
 
@@ -96,6 +153,16 @@ export function RoomWidget(props: {
     loadDecision(origin, props.widgetId),
   );
   const [requested, setRequested] = useState<readonly RequestedCapability[] | null>(null);
+  // Capability strings granted mid-session, replayed into every later handshake.
+  const [extras, setExtras] = useState<string[]>(() => loadExtras(origin, props.widgetId));
+  // Bumped whenever the decision changes, to force the iframe to remount (see
+  // the INVARIANT in the file header).
+  const [reloads, setReloads] = useState(0);
+  // A running widget's request for more capabilities, pending the user's answer.
+  const [renegotiation, setRenegotiation] = useState<{
+    readonly newly: readonly RequestedCapability[];
+    readonly asked: readonly string[];
+  } | null>(null);
   // Real pump/driver failures, surfaced instead of a silently dead iframe.
   const [pumpError, setPumpError] = useState("");
   // True once the widget has sent ANY message — used for the "not responding" hint.
@@ -109,22 +176,37 @@ export function RoomWidget(props: {
   const [traffic, setTraffic] = useState<readonly string[]>([]);
   const debugRef = useRef(debugOn);
   debugRef.current = debugOn;
+  // The pump's callbacks outlive the render that created them (the pump is only
+  // rebuilt on remount), so everything they read lives in a ref.
+  const pumpRef = useRef<WidgetPump | null>(null);
+  const grantedRef = useRef<ReadonlySet<string>>(new Set());
+  const approvedRef = useRef(approved);
+  approvedRef.current = approved;
+  const extrasRef = useRef(extras);
+  extrasRef.current = extras;
+  const renegotiateRef = useRef<(asked: string[]) => void>(() => {});
 
   // Reset consent state when the widget identity changes.
   useEffect(() => {
     setApproved(loadDecision(origin, props.widgetId));
+    setExtras(loadExtras(origin, props.widgetId));
     setRequested(null);
+    setRenegotiation(null);
     setPumpError("");
     setAlive(false);
     setStalled(false);
+    grantedRef.current = new Set();
   }, [origin, props.widgetId]);
+
+  // Rebuilt only when a grant is added, which always coincides with a remount.
+  const extraCaps = useMemo(() => capsFromStrings(extras), [extras]);
 
   useEffect(() => {
     if (!ref.current) return;
     // Per-message logging is expensive (stringify each postMessage) — opt-in via
     // `?debug` only. (No vite/client types here, so no import.meta.env.)
     const debug = new URLSearchParams(window.location.search).has("debug");
-    const dispose = runWidgetPump({
+    const pump = runWidgetPump({
       ffi: props.ffi,
       room: props.room,
       widgetId: props.widgetId,
@@ -144,6 +226,15 @@ export function RoomWidget(props: {
         }
         setRequested(req);
       },
+      onCapabilitiesGranted: (granted) => {
+        grantedRef.current = granted;
+      },
+      // The widget asked for more while running. Handled through a ref so the
+      // live handler is used, not the one captured when the pump was built.
+      onCapabilitiesRenegotiated: (asked) => renegotiateRef.current(asked),
+      // Replay mid-session grants: the widget states only its initial list, so
+      // without these the machine would never hear about them again.
+      capabilityExtras: extraCaps,
       onError: (message) => setPumpError(message),
       rtcTransports: () => rtcTransportsRef.current?.() ?? Promise.resolve([]),
       onTraffic: (dir, msg) => {
@@ -158,10 +249,15 @@ export function RoomWidget(props: {
         setTraffic((prev) => (prev.length >= 50 ? [...prev.slice(-49), line] : [...prev, line]));
       },
     });
-    return dispose;
-    // Re-run (and remount the iframe, via `phase` key) when the decision lands so
-    // the widget re-handshakes with its granted capabilities.
-  }, [props.ffi, props.room, props.widgetId, props.resolvedUrl, approved]);
+    pumpRef.current = pump;
+    return () => {
+      if (pumpRef.current === pump) pumpRef.current = null;
+      pump.dispose();
+    };
+    // Re-runs in lockstep with the iframe remount (`phase` + `reloads` form its
+    // key), never on its own: a pump restart asks the widget to re-handshake,
+    // and a live widget refuses. See the INVARIANT in the file header.
+  }, [props.ffi, props.room, props.widgetId, props.resolvedUrl, approved, reloads, extraCaps]);
 
   // If the widget never says anything, tell the user instead of showing a void.
   useEffect(() => {
@@ -170,39 +266,117 @@ export function RoomWidget(props: {
     return () => clearTimeout(t);
   }, [alive, approved]);
 
-  const decide = (decision: Set<string>) => {
-    saveDecision(origin, props.widgetId, decision);
-    setApproved(decision);
+  /**
+   * The ONE place the decision changes. Always remounts the iframe with it, so a
+   * pump restart never lands on a widget that has already finished its handshake
+   * (see the INVARIANT in the file header).
+   */
+  const applyDecision = (next: Set<string> | null, nextExtras: string[]) => {
+    saveExtras(origin, props.widgetId, nextExtras);
+    setExtras(nextExtras);
+    if (next === null) {
+      try {
+        localStorage.removeItem(consentStorageKey(origin, props.widgetId));
+      } catch {
+        /* ignore */
+      }
+    } else {
+      saveDecision(origin, props.widgetId, next);
+    }
+    setApproved(next);
+    grantedRef.current = new Set();
+    // The remount gives us a brand-new widget instance, so the liveness
+    // watchdog has to start over — otherwise a reload that comes up dead is
+    // still reported as alive from the previous instance.
+    setAlive(false);
+    setStalled(false);
+    setReloads((n) => n + 1);
   };
 
+  const decide = (decision: Set<string>) => applyDecision(decision, extrasRef.current);
+
   const resetPermissions = () => {
-    try {
-      localStorage.removeItem(consentStorageKey(origin, props.widgetId));
-    } catch {
-      /* ignore */
-    }
-    setApproved(null);
     setRequested(null);
+    setRenegotiation(null);
+    // Extras go with the decision: keeping them would silently re-grant
+    // mid-session permissions the user just revoked.
+    applyDecision(null, []);
+  };
+
+  /**
+   * Answer a runtime capability request (MSC2974). Either the machine has to be
+   * told about something new — which costs one widget reload, because only a
+   * fresh handshake can widen its grant — or there is nothing to add and the
+   * widget just needs to hear the outcome.
+   */
+  const settleRenegotiation = (asked: readonly string[], decision: Set<string> | null) => {
+    setRenegotiation(null);
+    const nextApproved = new Set([...(approvedRef.current ?? []), ...(decision ?? [])]);
+    const already = new Set(extrasRef.current);
+    // Approved, but the machine has never been handed it. Strings already
+    // injected are skipped: if one reload did not make the machine grant it,
+    // another never will — and that is what bounds this to one reload each.
+    const inject = asked.filter((cap) => {
+      const key = capabilityKeyOfString(cap);
+      return key !== null && nextApproved.has(key) && !grantedRef.current.has(key) && !already.has(cap);
+    });
+    if (inject.length > 0) {
+      applyDecision(nextApproved, [...extrasRef.current, ...inject]);
+      return;
+    }
+    if (decision && decision.size > 0) {
+      // Nothing left to inject (all of it was replayed before and still did not
+      // take) — record the decision anyway, with the remount applyDecision owes.
+      applyDecision(nextApproved, extrasRef.current);
+      return;
+    }
+    // Declined, or already covered: the widget is blocked until it is told.
+    pumpRef.current?.notifyCapabilities(
+      asked,
+      asked.filter((cap) => {
+        const key = capabilityKeyOfString(cap);
+        return key !== null && grantedRef.current.has(key);
+      }),
+    );
+  };
+
+  renegotiateRef.current = (asked: string[]) => {
+    const requestedNow = listRequestedCapabilities(capsFromStrings(asked));
+    const have = approvedRef.current ?? new Set<string>();
+    const newly = requestedNow.filter((r) => !have.has(r.key) && !AUTO_APPROVED_KEYS.has(r.key));
+    if (newly.length === 0) {
+      settleRenegotiation(asked, null);
+      return;
+    }
+    setRenegotiation({ newly, asked });
   };
 
   // Remount the iframe when the decision arrives so the fresh pump handshakes
-  // against a fresh widget instance.
+  // against a fresh widget instance. `reloads` covers the mid-session grants,
+  // where the phase does not change but the handshake still has to be redone.
   const phase = approved === null ? "pending" : "granted";
+  const iframeKey = `${phase}:${reloads}`;
   const showConsent = approved === null && requested !== null;
 
-  const dialog = useMemo(
-    () =>
-      showConsent ? (
+  const dialog = useMemo(() => {
+    // A running widget's request wins the slot: the initial dialog is already
+    // answered by the time one can arrive.
+    if (renegotiation) {
+      return (
         <ConsentDialog
           widgetName={props.widgetName}
           origin={origin}
-          requested={requested!}
-          onDecision={decide}
+          requested={renegotiation.newly}
+          note="This widget is already running and is asking for more. Allowing reloads it once; after that the permission is remembered."
+          onDecision={(decision) => settleRenegotiation(renegotiation.asked, decision)}
         />
-      ) : null,
+      );
+    }
+    return showConsent ? (
+      <ConsentDialog widgetName={props.widgetName} origin={origin} requested={requested!} onDecision={decide} />
+    ) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [showConsent, requested, props.widgetName, origin],
-  );
+  }, [showConsent, requested, renegotiation, props.widgetName, origin]);
 
   const banner = pumpError
     ? `Widget error: ${pumpError}`
@@ -248,6 +422,19 @@ export function RoomWidget(props: {
         <dd>
           <code>{requested === null ? "(none yet)" : requested.map((r) => r.key).join(", ") || "(empty)"}</code>
         </dd>
+        <dt>granted to the driver</dt>
+        <dd>
+          <code>{[...grantedRef.current].join(", ") || "(none)"}</code>
+        </dd>
+        <dt>runtime grants (MSC2974)</dt>
+        <dd>
+          <code>{extras.join(", ") || "(none)"}</code>
+          {renegotiation && <code> — pending: {renegotiation.newly.map((r) => r.key).join(", ")}</code>}
+        </dd>
+        <dt>widget reloads</dt>
+        <dd>
+          <code>{reloads}</code>
+        </dd>
         <dt>widget state</dt>
         <dd>
           <code>
@@ -282,19 +469,30 @@ export function RoomWidget(props: {
         </div>
       )}
       <iframe
-        key={phase}
+        key={iframeKey}
         ref={ref}
         data-widget-id={props.widgetId}
         data-testid="widget-frame"
         title={props.widgetId}
         sandbox={SANDBOX}
         allow={IFRAME_ALLOW}
+        allowFullScreen
         referrerPolicy="no-referrer"
         src={props.resolvedUrl}
-        // Fill the focused-widget container. Floor at 600px tall: the
-        // matrix-widget-toolkit refuses to run in a viewport below ~600px
-        // ("Mobile clients are not supported").
-        style={{ flex: 1, width: "100%", height: "100%", minHeight: 600, border: 0, display: "block" }}
+        // Fill the focused-widget container, and nothing more. There used to be
+        // a 600px floor here, on the belief that matrix-widget-toolkit refuses a
+        // viewport below ~600px. That belief was wrong and the floor was the
+        // actual phone bug: the toolkit never measures the viewport (verified
+        // running NeoBoard in a 500x186 frame), and because the app shell is
+        // min-height based, a widget that could not shrink pushed the DOCUMENT
+        // past the screen instead of fitting in it.
+        //
+        // The "Mobile clients are not supported" screen that story came from is
+        // a HANDSHAKE-failure screen with a misleading name: the toolkit shows it
+        // when the client substituted `$matrix_room_id` but `widgetId`/
+        // `parentUrl` never arrived usable (see the duplicate-widgetId note in
+        // apps/catalog.ts, which is the real way to trigger it).
+        style={{ flex: 1, width: "100%", height: "100%", border: 0, display: "block" }}
       />
       {dialog}
     </div>

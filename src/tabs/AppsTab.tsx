@@ -1,16 +1,23 @@
 /**
  * "Apps" tab — the curated widget catalog. Pick an app and drop it into an
  * existing room or a freshly created one. Custom apps prompt for a URL.
+ *
+ * Adding is not the end of the errand: the app the user just installed is handed
+ * back to the host (room id + the widget that was written), which opens it. The
+ * dialog closing on its own would leave the user staring at the catalog with no
+ * sign that anything happened.
  */
 import { useEffect, useMemo, useState } from "react";
 import { CATALOG, fetchStoreCatalog, mergeCatalog, type WidgetApp } from "../apps/catalog";
 import { addWidgetToRoom, createRoom, type RoomSummary, type SessionInfo } from "../matrix/api";
+import type { DiscoveredWidget } from "../widget/discovery";
 import { hueOf } from "../ui/WidgetIcon";
 
 interface Props {
   session: SessionInfo | null;
   rooms: RoomSummary[];
-  onAdded: () => void;
+  /** The widget was written to `roomId` — open it and refresh the room list. */
+  onAdded: (roomId: string, widget: DiscoveredWidget) => void;
 }
 
 function AddDialog({
@@ -24,7 +31,7 @@ function AddDialog({
   session: SessionInfo;
   rooms: RoomSummary[];
   onClose: () => void;
-  onAdded: () => void;
+  onAdded: Props["onAdded"];
 }) {
   const [target, setTarget] = useState<"existing" | "new">(rooms.length ? "existing" : "new");
   const [roomId, setRoomId] = useState(rooms[0]?.id ?? "");
@@ -38,9 +45,11 @@ function AddDialog({
     setError("");
     try {
       const targetRoom = target === "new" ? await createRoom(session, newName || app.name) : roomId;
-      await addWidgetToRoom(session, targetRoom, app, app.custom ? customUrl : undefined);
-      onAdded();
+      const widget = await addWidgetToRoom(session, targetRoom, app, app.custom ? customUrl : undefined);
+      // Close FIRST: opening the widget puts a full-screen loading state on the
+      // page, and it must not come up behind this modal's scrim.
       onClose();
+      onAdded(targetRoom, widget);
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
       setBusy(false);
@@ -126,7 +135,7 @@ function AddDialog({
             onClick={submit}
             disabled={!canSubmit}
           >
-            {busy ? "Adding…" : "Add to room"}
+            {busy ? "Adding…" : "Add and open"}
           </button>
         </div>
       </div>

@@ -14,9 +14,11 @@
 import type { Ffi, RoomInterface } from "../matrix/ffi";
 import { isTrustedOrigin, widgetOrigin } from "./origin";
 import {
+  allCapabilityKeys,
   filterCapabilities,
   listPumpCapabilities,
   listRequestedCapabilities,
+  mergeCaps,
   ALWAYS_ON_SCREEN_CAPABILITY,
   NAVIGATE_CAPABILITY,
   pumpCapabilityKey,
@@ -26,6 +28,31 @@ import {
 } from "./capabilities";
 
 const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * MSC2974 — a running widget asking for MORE capabilities than it negotiated at
+ * handshake time (NeoBoard does this when a feature that needs extra event types
+ * is switched on). The vendored 0.18 machine ADVERTISES `org.matrix.msc2974` in
+ * `supported_api_versions` but has no `FromWidgetRequest` arm for the action
+ * (widget/machine/mod.rs even says so: "capability **re**negotiation (MSC2974),
+ * which isn't implemented yet"), so forwarding it just earns the widget an
+ * unknown-action error and it waits forever for a `notify_capabilities` that
+ * never comes. The pump answers it instead — same pattern as the MSC4515 shim.
+ */
+const RENEGOTIATE_CAPABILITIES = "org.matrix.msc2974.request_capabilities";
+const NOTIFY_CAPABILITIES = "notify_capabilities";
+/**
+ * …and the widget will not even ASK unless the host says it supports this. The
+ * 0.18 machine leaves `org.matrix.msc2974` out of its `supported_api_versions`
+ * reply (machine/from_widget.rs lists V0_0_1, V0_0_2, MSC2762,
+ * MSC2762UpdateState, MSC2871, MSC3819, MSC4039 — the MSC2974 variant exists but
+ * is never advertised), and matrix-widget-api throws "Capabilities have already
+ * been negotiated" from `requestCapability` when the host has not advertised it.
+ * So the shim has to announce itself as well as answer — exactly how the MSC4515
+ * one works.
+ */
+const MSC2974_VERSION = "org.matrix.msc2974";
+const MSC4515_VERSION = "org.matrix.msc4515";
 
 /** Start a silent widget's driver this long after its iframe's `load`. */
 export const FALLBACK_AFTER_LOAD_MS = 1500;
@@ -70,22 +97,60 @@ export interface WidgetPumpOptions {
    * Element Call falls back to ITS OWN configured SFU and splits the call.
    */
   rtcTransports?: () => Promise<unknown[]>;
+  /**
+   * Capabilities to offer the machine ON TOP of what the widget states in its
+   * handshake — the ones the user approved during a runtime renegotiation.
+   *
+   * They have to be injected here because neither side will restate them. A
+   * reloaded widget re-sends only its INITIAL list, and a LIVE widget refuses a
+   * second handshake outright (matrix-widget-api `handleCapabilities`: "Capability
+   * negotiation already completed"), so the machine would otherwise never hear
+   * about a mid-session grant. The machine stores whatever this callback returns
+   * verbatim — it does not intersect it with what the widget asked for — so a
+   * superset is honored. Still filtered by `approved`: this widens what MAY be
+   * granted, never what the user consented to.
+   */
+  capabilityExtras?: WidgetCaps;
+  /**
+   * The capability keys actually handed to the machine. The UI needs this to
+   * tell "already granted, just confirm it" apart from "the machine has never
+   * heard of this — the widget must be reloaded".
+   */
+  onCapabilitiesGranted?: (granted: ReadonlySet<string>) => void;
+  /**
+   * A running widget asked for more capabilities (MSC2974). Receives the raw
+   * capability strings it sent; the pump has already acked the request.
+   */
+  onCapabilitiesRenegotiated?: (capabilities: string[]) => void;
+}
+
+/** What {@link runWidgetPump} hands back to its caller. */
+export interface WidgetPump {
+  /** Tear down listeners, abort the rust driver, free the FFI objects. */
+  dispose: () => void;
+  /**
+   * Send a `notify_capabilities` toWidget message. The machine emits this itself
+   * after a handshake; the pump needs to emit it too, for a renegotiation the
+   * machine never saw (the widget blocks until it is told the outcome).
+   */
+  notifyCapabilities: (requested: readonly string[], approved: readonly string[]) => void;
 }
 
 /**
  * Wire an iframe to the rust widget driver. Returns a disposer that tears down
  * listeners and stops the recv loop.
  */
-export function runWidgetPump(opts: WidgetPumpOptions): () => void {
+export function runWidgetPump(opts: WidgetPumpOptions): WidgetPump {
   const { ffi, room, widgetId, resolvedUrl, iframe, mode } = opts;
   const expectedOrigin = widgetOrigin(resolvedUrl);
+  const postTarget = () => (mode === "strict" ? (expectedOrigin ?? "") : "*");
 
   // Strict mode needs a real origin to validate against; without one every
   // message would be silently dropped and the widget would hang forever. Fail
   // loudly instead of pumping into the void.
   if (mode === "strict" && !expectedOrigin) {
     opts.onError?.(`Widget URL has no usable origin: ${resolvedUrl}`);
-    return () => {};
+    return { dispose: () => {}, notifyCapabilities: () => {} };
   }
 
   // `initAfterContentLoad: false` — ALWAYS. The rust machine reads this as "start
@@ -157,6 +222,27 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
     void pumpOut();
   }
 
+  // Request ids of `notify_capabilities` messages the PUMP sent. The widget acks
+  // them like any toWidget request, but the machine never issued them, so its
+  // response must be swallowed rather than forwarded (an unknown request id in
+  // the machine is at best a logged error).
+  const ownRequestIds = new Set<string>();
+  let notifySeq = 0;
+
+  const notifyCapabilities = (requested: readonly string[], approved: readonly string[]) => {
+    const requestId = `marcade-notify-caps-${++notifySeq}-${Date.now().toString(36)}`;
+    ownRequestIds.add(requestId);
+    const message = {
+      api: "toWidget",
+      widgetId,
+      requestId,
+      action: NOTIFY_CAPABILITIES,
+      data: { requested: [...requested], approved: [...approved] },
+    };
+    opts.onTraffic?.("out", message);
+    iframe.contentWindow?.postMessage(message, postTarget());
+  };
+
   // iframe -> driver
   const onMessage = (event: MessageEvent) => {
     if (event.source !== iframe.contentWindow) return; // not from our widget
@@ -183,9 +269,28 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
     // strict-mode pump runs with a non-empty approved set (i.e. after the
     // consent pass). Pre-consent requests get an error; call widgets re-probe
     // on the post-consent pump run.
-    const msg = event.data as { api?: string; action?: string } | null;
+    const msg = event.data as { api?: string; action?: string; requestId?: string } | null;
+    // The widget's ack for a notify_capabilities WE sent — never the machine's.
+    if (msg?.api === "toWidget" && msg.requestId && ownRequestIds.has(msg.requestId)) {
+      ownRequestIds.delete(msg.requestId);
+      return;
+    }
+    // MSC2974 renegotiation: ack right away (the widget's transport times the
+    // request out otherwise), then hand the strings up for a consent decision.
+    // Never forwarded — the machine would answer "unknown action" and the widget
+    // would see two replies to one request.
+    if (msg?.api === "fromWidget" && msg.action === RENEGOTIATE_CAPABILITIES) {
+      const ack = { ...(event.data as Record<string, unknown>), response: {} };
+      opts.onTraffic?.("out", ack);
+      iframe.contentWindow?.postMessage(ack, postTarget());
+      const asked = (event.data as { data?: { capabilities?: unknown } } | null)?.data?.capabilities;
+      opts.onCapabilitiesRenegotiated?.(
+        Array.isArray(asked) ? asked.filter((c): c is string => typeof c === "string") : [],
+      );
+      return;
+    }
     if (msg?.api === "fromWidget" && msg.action === "org.matrix.msc4515.get_rtc_transports" && opts.rtcTransports) {
-      const target = mode === "strict" ? (expectedOrigin ?? "") : "*";
+      const target = postTarget();
       const consented = mode === "probe" || (opts.approved?.size ?? 0) > 0;
       void (consented
         ? opts
@@ -245,14 +350,18 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
         const target = mode === "strict" ? (expectedOrigin ?? "") : "*";
         try {
           const parsed = JSON.parse(next) as Record<string, unknown>;
-          // MSC4515 shim, part 2: the widget probes supported_api_versions
-          // BEFORE trying get_rtc_transports — advertise the MSC the pump
-          // answers itself (the 0.18 machine doesn't know it).
-          if (opts.rtcTransports && parsed?.action === "supported_api_versions") {
+          // Shims, part 2: the widget probes supported_api_versions before it
+          // uses either MSC — and for MSC2974 the probe is a hard gate, not an
+          // optimization (see MSC2974_VERSION). Advertise what the PUMP answers
+          // on top of what the 0.18 machine knows.
+          if (parsed?.action === "supported_api_versions") {
             const versions = (parsed.response as { supported_versions?: unknown[] } | undefined)
               ?.supported_versions;
-            if (Array.isArray(versions) && !versions.includes("org.matrix.msc4515")) {
-              versions.push("org.matrix.msc4515");
+            if (Array.isArray(versions)) {
+              if (!versions.includes(MSC2974_VERSION)) versions.push(MSC2974_VERSION);
+              if (opts.rtcTransports && !versions.includes(MSC4515_VERSION)) {
+                versions.push(MSC4515_VERSION);
+              }
             }
           }
           // Pump-vouched capabilities, part 2: the machine left them out of its
@@ -282,10 +391,19 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
   // expects the (filtered) same shape back — so consent cannot be awaited here;
   // strict mode grants only the pre-approved subset, probe mode grants all.
   const acquireCapabilities = (c: unknown): unknown => {
-    const caps = c as WidgetCaps;
-    opts.onCapabilitiesRequested?.([...listRequestedCapabilities(caps), ...pumpCaps]);
-    if (mode === "probe") return caps; // grant all, caller logs (post-M1)
-    return filterCapabilities(caps, opts.approved ?? NONE);
+    // What the widget asks for now, plus anything the user approved during an
+    // earlier runtime renegotiation (see capabilityExtras) — the widget will not
+    // restate those, and the machine only ever learns capabilities here.
+    const asked = c as WidgetCaps;
+    const caps = opts.capabilityExtras ? mergeCaps(asked, opts.capabilityExtras) : asked;
+    opts.onCapabilitiesRequested?.([...listRequestedCapabilities(asked), ...pumpCaps]);
+    if (mode === "probe") {
+      opts.onCapabilitiesGranted?.(allCapabilityKeys(caps));
+      return caps; // grant all, caller logs (post-M1)
+    }
+    const granted = filterCapabilities(caps, opts.approved ?? NONE);
+    opts.onCapabilitiesGranted?.(allCapabilityKeys(granted));
+    return granted;
   };
 
   // Fallback: if the widget never sends an opening message (unusual), start
@@ -303,7 +421,7 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
   iframe.addEventListener("load", onIframeLoad, { once: true });
 
   let disposed = false;
-  return () => {
+  const dispose = () => {
     if (disposed) return; // idempotent — StrictMode may dispose more than once
     disposed = true;
     stopped = true;
@@ -323,4 +441,6 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
       /* already freed */
     }
   };
+
+  return { dispose, notifyCapabilities };
 }

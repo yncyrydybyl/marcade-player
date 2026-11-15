@@ -83,9 +83,14 @@ reports with every source link and `path:line` citation are in
 - The Widget side (matrix-widget-api `PostmessageTransport`) posts to
   `window.parent` and only checks `ev.origin` (when strict); it does not check
   `event.source`, so the Player may keep sending from the tab realm.
-- matrix-widget-toolkit Widgets (NeoBoard, BarCamp) refuse viewports under
+- ~~matrix-widget-toolkit Widgets (NeoBoard, BarCamp) refuse viewports under
   about 600 px tall ("Mobile clients are not supported"), which matters for
-  PiP window sizing (§4).
+  PiP window sizing (§4).~~ **Corrected 2026-10-22: false.** The toolkit never
+  measures the viewport — NeoBoard was verified running in a 500×186 frame. Its
+  "Mobile clients are not supported" screen is a handshake-failure screen with a
+  misleading name, shown when the client substituted `$matrix_room_id` but
+  `widgetId`/`parentUrl` never arrived usable. There is no height floor to size
+  a PiP window against; §4.3 below was derived from this and is wrong too.
 
 ## 2. What the web platform offers
 
@@ -272,12 +277,12 @@ inside PiP). Nobody moves an existing iframe.
 2. **Call `requestWindow` synchronously in the click handler**, before any
    `await`; async work first loses the activation (Pop-Upz and the Chrome docs
    both hit this).
-3. **Request a size the Widget can live with.** Toolkit Widgets need about
-   600 px of height. Chromium clamps the site request to 25 % of the display
-   area (e.g. about 900×600 on a 1800×1200 CSS-px display, only 437×600 on a
-   1366×768 laptop); the user can then resize up to 80 %. Firefox honours the
-   request up to 80 % of the screen. Pass the widget's known minimums and show
-   a "resize me" hint if `pipWindow.innerHeight` is below the floor.
+3. **Request a usable size.** ~~Toolkit Widgets need about 600 px of height.~~
+   (Corrected 2026-10-22 — there is no such floor; see §1.) Pick a size from
+   what the widget is actually for, not from a non-existent minimum. Chromium
+   clamps the site request to 25 % of the display area (e.g. about 900×600 on a
+   1800×1200 CSS-px display, only 437×600 on a 1366×768 laptop); the user can
+   then resize up to 80 %. Firefox honours the request up to 80 % of the screen.
 4. **Build a fresh iframe in `pipWindow.document`** with the same `SANDBOX`,
    `IFRAME_ALLOW`, `referrerPolicy` and `src`; copy the Player's stylesheets
    (`document.styleSheets` loop, as Spotify/Chrome docs do); set
