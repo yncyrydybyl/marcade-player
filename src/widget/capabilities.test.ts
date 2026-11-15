@@ -112,3 +112,21 @@ describe("origin validation", () => {
     expect(isTrustedOrigin("https://widget.example", null)).toBe(false);
   });
 });
+
+describe("pump-vouched capabilities", () => {
+  it("lists only the strings the pump vouches for, once each", async () => {
+    const { listPumpCapabilities } = await import("./capabilities");
+    const out = listPumpCapabilities([
+      "org.matrix.msc4407.send.sticky_event",
+      "org.matrix.msc4407.send.sticky_event",
+      "org.matrix.msc4407.receive.sticky_event",
+      "org.matrix.msc2762.timeline:*",
+      "toString",
+    ]);
+    expect(out.map((c) => c.key)).toEqual([
+      "pump:org.matrix.msc4407.send.sticky_event",
+      "pump:org.matrix.msc4407.receive.sticky_event",
+    ]);
+    expect(out[0]!.label).toMatch(/ordinary events/);
+  });
+});
