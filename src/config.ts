@@ -59,17 +59,25 @@ export function normalizeHomeserver(input: string): string {
 
 /**
  * What the user last typed into the homeserver field (a server name, API host
- * or URL — see matrix/wellKnown.ts for how it is resolved), else the default.
+ * or URL — see matrix/wellKnown.ts for how it is resolved), or "" if they never
+ * picked one. The login card shows the default as a placeholder, not as text
+ * to type into.
  */
-export function getHomeserver(): string {
+export function getSavedHomeserver(): string {
   try {
-    const saved = localStorage.getItem(HOMESERVER_KEY)?.trim();
-    if (saved) return saved;
+    return localStorage.getItem(HOMESERVER_KEY)?.trim() ?? "";
   } catch {
-    /* storage unavailable */
+    return ""; // storage unavailable
   }
-  return HOMESERVER;
 }
+
+/** The user's homeserver choice ({@link getSavedHomeserver}), else the default. */
+export function getHomeserver(): string {
+  return getSavedHomeserver() || HOMESERVER;
+}
+
+/** The default homeserver as the login card's placeholder: no scheme, no slash. */
+export const HOMESERVER_PLACEHOLDER: string = HOMESERVER.replace(/^https:\/\//i, "").replace(/\/+$/, "");
 
 /** Remember the user's homeserver input; choosing the default forgets it. */
 export function setHomeserver(input: string): void {

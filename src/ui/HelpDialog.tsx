@@ -2,6 +2,8 @@
  * Help dialog — a compact in-app guide: what Marcade is, how to open apps,
  * deep-links, permissions, and E2EE recovery. Static content, no network.
  */
+import { BUILD, buildLabel } from "../buildInfo";
+
 export function HelpDialog(props: { onClose: () => void }) {
   return (
     <div className="mc-modal-scrim" onClick={props.onClose}>
@@ -69,6 +71,9 @@ export function HelpDialog(props: { onClose: () => void }) {
         </div>
 
         <div className="mc-modal-actions">
+          <span className="mc-muted mc-build" data-testid="build-info" title={BUILD.commit}>
+            {buildLabel(BUILD)}
+          </span>
           <button type="button" className="mc-btn mc-btn-primary mc-btn-inline" onClick={props.onClose}>
             Got it
           </button>

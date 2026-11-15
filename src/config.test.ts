@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HOMESERVER, clientHomeserver, getHomeserver, normalizeHomeserver, setHomeserver } from "./config";
+import {
+  HOMESERVER,
+  HOMESERVER_PLACEHOLDER,
+  clientHomeserver,
+  getHomeserver,
+  getSavedHomeserver,
+  normalizeHomeserver,
+  setHomeserver,
+} from "./config";
 
 describe("normalizeHomeserver", () => {
   it("adds https and strips paths/trailing slashes", () => {
@@ -46,6 +54,25 @@ describe("getHomeserver / setHomeserver", () => {
     setHomeserver("matrix.blackpony.club");
     setHomeserver("");
     expect(getHomeserver()).toBe(HOMESERVER);
+  });
+  it("reports no saved choice for the default, so the field starts empty", () => {
+    expect(getSavedHomeserver()).toBe("");
+    setHomeserver(HOMESERVER);
+    expect(getSavedHomeserver()).toBe("");
+    setHomeserver("blackpony.club");
+    expect(getSavedHomeserver()).toBe("blackpony.club");
+  });
+  it("survives unavailable storage", () => {
+    delete (globalThis as any).localStorage;
+    expect(getSavedHomeserver()).toBe("");
+    expect(getHomeserver()).toBe(HOMESERVER);
+  });
+});
+
+describe("HOMESERVER_PLACEHOLDER", () => {
+  it("is the default without its scheme, i.e. what a user would type", () => {
+    expect(HOMESERVER_PLACEHOLDER).not.toMatch(/^https?:|\/$/);
+    expect(normalizeHomeserver(HOMESERVER_PLACEHOLDER)).toBe(normalizeHomeserver(HOMESERVER));
   });
 });
 

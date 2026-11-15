@@ -2,7 +2,13 @@ Marcade deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Name
 
 Next steps:
 
-1. Build & push the image on-cluster (from the app repo root, with a fresh dist/):
+1. Build & push the image on-cluster. From a clean checkout of origin/main:
+
+   ./scripts/deploy.sh {{ .Release.Namespace }}
+
+   It refuses other branches and uncommitted changes, builds dist/ (with
+   /version.json naming the commit), stages the context and runs the build.
+   By hand, with a fresh dist/:
 
    # Stage a minimal Docker build context (Dockerfile + nginx/ + dist/):
    oc start-build {{ include "marcade.fullname" . }} \
@@ -13,3 +19,4 @@ Next steps:
 2. Verify:
    oc get deploy,route,cert,pods -n {{ .Release.Namespace }}
    curl -sI https://{{ .Values.route.host }}/
+   curl -s https://{{ .Values.route.host }}/version.json   # commit + branch of the bundle
