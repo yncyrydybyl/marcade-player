@@ -421,6 +421,22 @@ export async function listRoomsViaSync(
   return rooms;
 }
 
+/**
+ * Join a room, or accept a pending invite to it (the same call). Joining a room
+ * we are already in is a no-op on the server, so callers need not check first.
+ * The room id's server part is passed as `server_name`, so a room on another
+ * homeserver can be joined over federation.
+ */
+export async function joinRoom(s: SessionInfo, roomId: string): Promise<void> {
+  const server = roomId.split(":").slice(1).join(":");
+  const query = server ? `?server_name=${encodeURIComponent(server)}` : "";
+  const res = await csFetch(s, `/join/${encodeURIComponent(roomId)}${query}`, { method: "POST", body: "{}" });
+  if (res.ok) return;
+  const body = await res.text();
+  if (res.status === 403) throw new Error(`You are not invited to ${roomId}, or the room does not let you in (${body}).`);
+  throw new Error(`joining ${roomId} failed: ${res.status} ${body}`);
+}
+
 /** Create a fresh private room, returning its id. */
 export async function createRoom(s: SessionInfo, name: string): Promise<string> {
   const res = await csFetch(s, `/createRoom`, {
