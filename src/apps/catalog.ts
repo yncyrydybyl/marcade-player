@@ -26,61 +26,90 @@ export interface WidgetApp {
   note?: string;
 }
 
+/**
+ * Widget-spec template appended to a hosted bundle URL so the matrix-widget
+ * toolkit receives the params it needs (widgetId/user/room/base/device + client
+ * theme). Placeholders are resolved by `widget/template.ts` at install time.
+ */
+export const STORE_URL_TEMPLATE =
+  // Query-string form (NOT a `#/?…` hash): the matrix-widget-toolkit reads
+  // parentUrl/widgetId only from window.location.search, and the client appends
+  // those, so the widget params must live in the query too.
+  //
+  // Do NOT put `widgetId` here: the client (App.tsx openWidget) always appends
+  // `&widgetId=<id>` when launching. A `widgetId` in the template too makes it
+  // appear twice → the toolkit's `qs.parse` yields an ARRAY → its `typeof
+  // widgetId === "string"` check fails → it throws `Missing parameter "widgetId"`
+  // and shows the mobile/handshake-failed screen. `matrix_widget_id` (a distinct
+  // key the client does NOT append) stays, for widgets that read that variant.
+  "?theme=$org.matrix.msc2873.client_theme" +
+  "&matrix_user_id=$matrix_user_id" +
+  "&matrix_room_id=$matrix_room_id" +
+  "&matrix_widget_id=$matrix_widget_id" +
+  "&matrix_display_name=$matrix_display_name" +
+  "&matrix_avatar_url=$matrix_avatar_url" +
+  "&matrix_client_id=$org.matrix.msc2873.client_id" +
+  "&matrix_client_language=$org.matrix.msc2873.client_language" +
+  "&matrix_client_theme=$org.matrix.msc2873.client_theme" +
+  "&matrix_base_url=$org.matrix.msc4039.matrix_base_url" +
+  "&matrix_device_id=$org.matrix.msc3819.matrix_device_id";
+
+/** A widget bundle hosted on marcade.store (its `/latest/` build). */
+const STORE_APPS = "https://marcade.store/apps/";
+
+/**
+ * Element Call reads its parameters from the fragment, not the query (the
+ * store's catalog entry carries the same suffix as `add_widget_url`).
+ */
+const ELEMENT_CALL_SUFFIX =
+  "#?roomId=$matrix_room_id&userId=$matrix_user_id&deviceId=$org.matrix.msc3819.matrix_device_id" +
+  "&baseUrl=$org.matrix.msc4039.matrix_base_url&displayName=$matrix_display_name" +
+  "&theme=$org.matrix.msc2873.client_theme&lang=$org.matrix.msc2873.client_language";
+
 export const CATALOG: WidgetApp[] = [
   {
-    id: "neoboard",
+    id: "net.nordeck.neoboard",
     name: "NeoBoard",
     tagline: "Collaborative whiteboard, state stored in the room.",
     category: "Collaboration",
     emoji: "🎨",
-    url: "https://neoboard.example/#/?theme=$org.matrix.msc2873.client_theme",
+    url: `${STORE_APPS}net.nordeck.neoboard/latest/${STORE_URL_TEMPLATE}`,
     type: "m.custom",
     license: "Apache-2.0",
-    note: "Nordeck widget — needs self-hosting.",
+    note: "Hosted on marcade.store.",
   },
   {
-    id: "poll",
+    id: "net.nordeck.poll",
     name: "Poll",
     tagline: "Run polls and votes, results as room state.",
     category: "Productivity",
     emoji: "📊",
-    url: "https://poll.example/#/?theme=$org.matrix.msc2873.client_theme",
+    url: `${STORE_APPS}net.nordeck.poll/latest/${STORE_URL_TEMPLATE}`,
     type: "m.custom",
     license: "Apache-2.0",
-    note: "Nordeck matrix-poll — needs self-hosting.",
+    note: "Hosted on marcade.store.",
   },
   {
-    id: "barcamp",
+    id: "net.nordeck.barcamp",
     name: "BarCamp",
     tagline: "Organize session boards for un-conferences.",
     category: "Productivity",
     emoji: "🗂️",
-    url: "https://barcamp.example/#/?theme=$org.matrix.msc2873.client_theme",
+    url: `${STORE_APPS}net.nordeck.barcamp/latest/${STORE_URL_TEMPLATE}`,
     type: "m.custom",
     license: "Apache-2.0",
-    note: "Nordeck matrix-barcamp — needs self-hosting.",
+    note: "Hosted on marcade.store.",
   },
   {
-    id: "neodatefix",
-    name: "NeoDateFix",
-    tagline: "Schedule meetings and breakout sessions.",
-    category: "Productivity",
-    emoji: "📅",
-    url: "https://meetings.example/#/?theme=$org.matrix.msc2873.client_theme",
-    type: "m.custom",
-    license: "Apache-2.0",
-    note: "Nordeck matrix-meetings — needs its bot backend.",
-  },
-  {
-    id: "elementcall",
+    id: "io.element.call",
     name: "Element Call",
     tagline: "Native Matrix video calls (MatrixRTC).",
     category: "Media",
     emoji: "📞",
-    url: "https://call.element.io/room#?roomId=$matrix_room_id&userId=$matrix_user_id",
-    type: "m.jitsi",
+    url: `${STORE_APPS}io.element.call/latest/${ELEMENT_CALL_SUFFIX}`,
+    type: "m.custom",
     license: "AGPL-3.0",
-    note: "Needs a LiveKit SFU + focus discovery.",
+    note: "Hosted on marcade.store. Calls need a LiveKit SFU on your homeserver.",
   },
   {
     id: "jitsi",
@@ -99,26 +128,6 @@ export const CATALOG: WidgetApp[] = [
     emoji: "📝",
     url: "https://pad.riseup.net/p/marcade-$matrix_room_id",
     type: "m.etherpad",
-  },
-  {
-    id: "grafana",
-    name: "Grafana",
-    tagline: "Live metrics and dashboards in a room.",
-    category: "Utility",
-    emoji: "📈",
-    url: "https://grafana.example/d/home?kiosk",
-    type: "m.custom",
-    note: "Point at your own Grafana instance.",
-  },
-  {
-    id: "whiteboard",
-    name: "Spacedeck",
-    tagline: "Freeform sticky-note & sketch board.",
-    category: "Collaboration",
-    emoji: "✏️",
-    url: "https://spacedeck.example/spaces/$matrix_room_id",
-    type: "m.custom",
-    note: "Self-hosted Spacedeck instance.",
   },
   {
     id: "expenses",
@@ -147,8 +156,8 @@ export const CATALOG: WidgetApp[] = [
 //
 // The store publishes catalog.json + hosts each widget bundle at
 // /apps/<id>/latest/. We fetch it at runtime and turn the *hosted* entries into
-// installable WidgetApps with real URLs, replacing the `.example` placeholders
-// above. On any failure the static CATALOG is used unchanged.
+// installable WidgetApps with real URLs, replacing the static fallbacks above
+// (same ids). On any failure the static CATALOG is used unchanged.
 // ---------------------------------------------------------------------------
 
 export const STORE_CATALOG_URL = "https://marcade.store/catalog.json";
@@ -163,6 +172,8 @@ interface StoreCatalogEntry {
   backend_required?: boolean;
   /** Absolute URL of the hosted bundle, e.g. https://marcade.store/apps/<id>/latest/. */
   app_url?: string;
+  /** The listing's /addwidget URL: the pinned bundle plus the widget's own ?/# template, if any. */
+  add_widget_url?: string;
 }
 
 interface StoreCatalog {
@@ -176,35 +187,18 @@ const STORE_META: Record<string, { emoji: string; category: WidgetCategory }> = 
   "net.nordeck.poll": { emoji: "📊", category: "Productivity" },
   "net.nordeck.barcamp": { emoji: "🗂️", category: "Productivity" },
   "de.dtn10.matrix-search": { emoji: "🔎", category: "Utility" },
+  "io.element.call": { emoji: "📞", category: "Media" },
 };
 
 /**
- * Widget-spec template appended to a hosted bundle URL so the matrix-widget
- * toolkit receives the params it needs (widgetId/user/room/base/device + client
- * theme). Placeholders are resolved by `widget/template.ts` at install time.
+ * The query/fragment template a store entry asks for (`widget.add_url_suffix`
+ * in its metadata, e.g. Element Call's `#?roomId=…`), or "" for none.
  */
-export const STORE_URL_TEMPLATE =
-  // Query-string form (NOT a `#/?…` hash): the matrix-widget-toolkit reads
-  // parentUrl/widgetId only from window.location.search, and the client appends
-  // those, so the widget params must live in the query too.
-  //
-  // Do NOT put `widgetId` here: the client (App.tsx openWidget) always appends
-  // `&widgetId=<id>` when launching. A `widgetId` in the template too makes it
-  // appear twice → the toolkit's `qs.parse` yields an ARRAY → its `typeof
-  // widgetId === "string"` check fails → it throws `Missing parameter "widgetId"`
-  // and shows the mobile/handshake-failed screen. `matrix_widget_id` (a distinct
-  // key the client does NOT append) stays, for widgets that read that variant.
-  "?theme=$org.matrix.msc2873.client_theme" +
-  "&matrix_user_id=$matrix_user_id" +
-  "&matrix_room_id=$matrix_room_id" +
-  "&matrix_widget_id=$matrix_widget_id" +
-  "&matrix_display_name=$matrix_display_name" +
-  "&matrix_avatar_url=$matrix_avatar_url" +
-  "&matrix_client_id=$org.matrix.msc2873.client_id" +
-  "&matrix_client_language=$org.matrix.msc2873.client_language" +
-  "&matrix_client_theme=$org.matrix.msc2873.client_theme" +
-  "&matrix_base_url=$org.matrix.msc4039.matrix_base_url" +
-  "&matrix_device_id=$org.matrix.msc3819.matrix_device_id";
+export function storeUrlSuffix(addWidgetUrl: string | undefined): string {
+  const i = addWidgetUrl?.search(/[?#]/) ?? -1;
+  return i >= 0 ? addWidgetUrl!.slice(i) : "";
+}
+
 
 /**
  * Ensure a widget URL carries the toolkit's parameter template. Deep-links and
@@ -235,7 +229,7 @@ function storeEntryToApp(e: StoreCatalogEntry): WidgetApp | null {
     tagline: e.summary ?? "",
     category: meta.category,
     emoji: meta.emoji,
-    url: e.app_url.replace(/\/+$/, "/") + STORE_URL_TEMPLATE,
+    url: e.app_url.replace(/\/+$/, "/") + (storeUrlSuffix(e.add_widget_url) || STORE_URL_TEMPLATE),
     type: "m.custom",
     note: notes.length ? `From marcade.store — ${notes.join(", ")}.` : "Hosted on marcade.store.",
   };
@@ -260,22 +254,27 @@ export async function fetchStoreCatalog(signal?: AbortSignal): Promise<WidgetApp
 
 /**
  * Merge the live store apps with the static curated list: hosted store widgets
- * first, then the static entries that are NOT `.example` placeholders (the real
- * curated ones like Element Call, Jitsi, Etherpad, Expenses, Custom URL). The
- * placeholder Nordeck entries are dropped once the store supplies the real ones.
+ * first, then the static entries the store does not list (Jitsi, Etherpad,
+ * Expenses, Custom URL). Static entries for store apps share the store id, so
+ * the live entry (current name, summary, URL template) replaces them.
  */
 export function mergeCatalog(store: WidgetApp[]): WidgetApp[] {
   if (store.length === 0) return CATALOG;
   const storeIds = new Set(store.map((a) => a.id));
-  const curated = CATALOG.filter((a) => !a.url.includes(".example") && !storeIds.has(a.id));
-  return [...store, ...curated];
+  return [...store, ...CATALOG.filter((a) => !storeIds.has(a.id))];
 }
 
-/** Origin of a widget/catalog URL, or null when it isn't an absolute https URL. */
-function originOf(url: string): string | null {
+/**
+ * What identifies a widget/catalog URL's app: its origin, or for a bundle under
+ * `/apps/<id>/` (marcade.store hosts many apps on one origin) origin plus that
+ * path. Null when it isn't an absolute https URL.
+ */
+function appBaseOf(url: string): string | null {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" ? u.origin : null;
+    if (u.protocol !== "https:") return null;
+    const app = /^\/apps\/[^/]+\//.exec(u.pathname);
+    return app ? u.origin + app[0] : u.origin;
   } catch {
     return null;
   }
@@ -290,10 +289,10 @@ function originOf(url: string): string | null {
 const GENERIC_WIDGET_TYPES = new Set(["m.custom", "customwidget", "m.jitsi", ""]);
 
 export function catalogAppForWidget(w: { rawUrl: string; type?: string }): WidgetApp | undefined {
-  const origin = originOf(w.rawUrl);
-  if (origin) {
-    const byOrigin = CATALOG.find((a) => !a.custom && originOf(a.url) === origin);
-    if (byOrigin) return byOrigin;
+  const base = appBaseOf(w.rawUrl);
+  if (base) {
+    const byBase = CATALOG.find((a) => !a.custom && appBaseOf(a.url) === base);
+    if (byBase) return byBase;
   }
   // Generic types ("m.custom", "customwidget") identify nothing — only a
   // widget-specific type (e.g. "net.nordeck.whiteboard") is evidence.

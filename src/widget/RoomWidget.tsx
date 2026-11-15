@@ -70,6 +70,8 @@ export function RoomWidget(props: {
   ffi: Ffi;
   room: RoomInterface;
   widgetId: string;
+  /** Display name for the consent dialog (widgetDisplayName). */
+  widgetName: string;
   resolvedUrl: string;
   /**
    * The widget event's raw `waitForIframeLoad` flag. DIAGNOSTIC ONLY — it does
@@ -191,10 +193,15 @@ export function RoomWidget(props: {
   const dialog = useMemo(
     () =>
       showConsent ? (
-        <ConsentDialog widgetId={props.widgetId} requested={requested!} onDecision={decide} />
+        <ConsentDialog
+          widgetName={props.widgetName}
+          origin={origin}
+          requested={requested!}
+          onDecision={decide}
+        />
       ) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [showConsent, requested, props.widgetId],
+    [showConsent, requested, props.widgetName, origin],
   );
 
   const banner = pumpError

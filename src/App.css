@@ -560,6 +560,7 @@ body {
 .mc-modal-title { margin: 0; font-size: 1.1rem; }
 .mc-modal-err { margin: 0.8rem 0 0; color: var(--err); font-size: 0.82rem; word-break: break-word; }
 .mc-modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.2rem; }
+.mc-build { margin-right: auto; align-self: center; font-size: 0.75rem; }
 
 .mc-wish { max-width: 560px; }
 .mc-widget-host { margin-top: 1.5rem; border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; }
@@ -573,6 +574,8 @@ body {
   min-height: 0;
   width: 100%;
 }
+/* Kept mounted behind the overview so open widgets keep running. */
+.mc-widget-view[hidden] { display: none; }
 .mc-widget-bar {
   display: flex;
   align-items: center;
@@ -833,8 +836,36 @@ body {
 .mc-hs-input:disabled {
   opacity: 0.6;
 }
+/* Type-ahead list: floats over what follows, so it never shifts the layout. */
+.mc-hs-combo {
+  position: relative;
+  display: block;
+}
+.mc-hs-suggestions {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.mc-hs-suggestions li {
+  padding: 0.45rem 0.6rem;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.mc-hs-suggestions li.is-active {
+  background: var(--accent-soft);
+}
 .mc-hs-status {
   display: block;
+  min-height: 1lh;
   margin-top: 0.35rem;
   font-size: 0.8rem;
   color: var(--muted, #9aa0b4);

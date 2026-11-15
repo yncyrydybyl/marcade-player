@@ -8,3 +8,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv & { readonly DEV: boolean };
 }
+
+/** What the bundle was built from (vite.config.ts; also served as /version.json). */
+declare const __BUILD__: { commit: string; branch: string; dirty: boolean; builtAt: string };

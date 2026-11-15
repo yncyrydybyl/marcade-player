@@ -150,6 +150,31 @@ export function allCapabilityKeys(caps: WidgetCaps): Set<string> {
 }
 
 /**
+ * Capabilities the vendored 0.18 machine does not know and silently DROPS from
+ * the widget's request (it parses only the shapes above), which the pump vouches
+ * for itself (driver.ts adds them back to `notify_capabilities` once approved).
+ * Current NeoBoard lists all three in its INITIAL capabilities and stops on
+ * "Missing capabilities" without them (#5). Sticky events (MSC4407) go out as
+ * ordinary events until the SDK learns them — the label says so.
+ */
+export const PUMP_CAPABILITIES: Readonly<Record<string, string>> = {
+  "org.matrix.msc4515.rtc_transports": "Discover your homeserver's call servers (MatrixRTC)",
+  "org.matrix.msc4407.send.sticky_event": "Send sticky events (sent as ordinary events by this Player)",
+  "org.matrix.msc4407.receive.sticky_event": "Receive sticky events",
+};
+
+export function pumpCapabilityKey(raw: string): string {
+  return `pump:${raw}`;
+}
+
+/** The pump-vouched entries of a widget's raw capability request, for consent. */
+export function listPumpCapabilities(raw: readonly string[]): RequestedCapability[] {
+  return [...new Set(raw)]
+    .filter((c) => Object.hasOwn(PUMP_CAPABILITIES, c))
+    .map((c) => ({ key: pumpCapabilityKey(c), label: PUMP_CAPABILITIES[c]!, kind: "flag" as const }));
+}
+
+/**
  * Capabilities granted WITHOUT asking the user. Only entries that give a widget
  * no access to room data or account actions belong here. `requiresClient` is a
  * pure embedding flag ("I want to run inside a client, not a standalone tab") —

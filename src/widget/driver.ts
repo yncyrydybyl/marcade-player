@@ -15,13 +15,20 @@ import type { Ffi, RoomInterface } from "../matrix/ffi";
 import { isTrustedOrigin, widgetOrigin } from "./origin";
 import {
   filterCapabilities,
+  listPumpCapabilities,
   listRequestedCapabilities,
+  pumpCapabilityKey,
   type Mode,
   type RequestedCapability,
   type WidgetCaps,
 } from "./capabilities";
 
 const NONE: ReadonlySet<string> = new Set();
+
+/** Start a silent widget's driver this long after its iframe's `load`. */
+export const FALLBACK_AFTER_LOAD_MS = 1500;
+/** …or after this long at the latest, if `load` never arrives. */
+export const FALLBACK_CAP_MS = 20_000;
 
 export interface WidgetPumpOptions {
   ffi: Ffi;
@@ -108,6 +115,8 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
 
   let stopped = false;
   let started = false;
+  // Pump-vouched capabilities the widget asked for (see PUMP_CAPABILITIES).
+  let pumpCaps: RequestedCapability[] = [];
   // Aborts the rust driver's run() on teardown so a React StrictMode remount
   // (dev double-invoke of the effect) doesn't leave the first driver running —
   // two live drivers over one iframe was the "FnOnce called more than once"
@@ -158,6 +167,12 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
     // start the driver (and emit the capabilities request) without racing it.
     if (!started) startDriver();
     opts.onTraffic?.("in", event.data);
+    // The widget's answer to the machine's `capabilities` request: remember the
+    // entries the machine will drop but the pump vouches for (PUMP_CAPABILITIES).
+    const reply = event.data as { api?: string; action?: string; response?: { capabilities?: unknown } } | null;
+    if (reply?.api === "toWidget" && reply.action === "capabilities" && Array.isArray(reply.response?.capabilities)) {
+      pumpCaps = listPumpCapabilities(reply.response.capabilities.filter((c): c is string => typeof c === "string"));
+    }
     // MSC4515 shim: answer RTC transport discovery here — the 0.18 machine
     // would reject the action as an unknown variant (see rtcTransports docs).
     // Consent gate (ADR 0006): the shim bypasses the machine's capability
@@ -212,6 +227,17 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
               versions.push("org.matrix.msc4515");
             }
           }
+          // Pump-vouched capabilities, part 2: the machine left them out of its
+          // `notify_capabilities`; add them back (approved only with consent).
+          if (parsed?.api === "toWidget" && parsed.action === "notify_capabilities" && pumpCaps.length > 0) {
+            const data = parsed.data as { requested?: unknown[]; approved?: unknown[] } | undefined;
+            for (const c of pumpCaps) {
+              const raw = c.key.slice("pump:".length);
+              if (Array.isArray(data?.requested) && !data.requested.includes(raw)) data.requested.push(raw);
+              const granted = mode === "probe" || !!opts.approved?.has(pumpCapabilityKey(raw));
+              if (granted && Array.isArray(data?.approved) && !data.approved.includes(raw)) data.approved.push(raw);
+            }
+          }
           opts.onTraffic?.("out", parsed);
           iframe.contentWindow?.postMessage(parsed, target);
         } catch {
@@ -229,15 +255,24 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
   // strict mode grants only the pre-approved subset, probe mode grants all.
   const acquireCapabilities = (c: unknown): unknown => {
     const caps = c as WidgetCaps;
-    opts.onCapabilitiesRequested?.(listRequestedCapabilities(caps));
+    opts.onCapabilitiesRequested?.([...listRequestedCapabilities(caps), ...pumpCaps]);
     if (mode === "probe") return caps; // grant all, caller logs (post-M1)
     return filterCapabilities(caps, opts.approved ?? NONE);
   };
 
-  // Fallback: if the widget never sends an opening message (unusual), start after
-  // a short delay so we don't hang on the first-message gate. By this point the
-  // iframe has had time to load and attach its listener in all observed widgets.
-  const startFallback = setTimeout(startDriver, 3000);
+  // Fallback: if the widget never sends an opening message (unusual), start
+  // shortly after its document has LOADED so we don't hang on the first-message
+  // gate. Counted from `load`, not from mount: a fixed timer from mount fired
+  // while a large bundle (NeoBoard from marcade.store) was still downloading,
+  // the one-shot `capabilities` request reached no listener, and the widget sat
+  // on "Loading…" forever (#5). The long cap covers an iframe whose `load` we
+  // missed (already fired) or that never comes.
+  let startFallback = setTimeout(startDriver, FALLBACK_CAP_MS);
+  const onIframeLoad = () => {
+    clearTimeout(startFallback);
+    startFallback = setTimeout(startDriver, FALLBACK_AFTER_LOAD_MS);
+  };
+  iframe.addEventListener("load", onIframeLoad, { once: true });
 
   let disposed = false;
   return () => {
@@ -245,6 +280,7 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
     disposed = true;
     stopped = true;
     clearTimeout(startFallback);
+    iframe.removeEventListener("load", onIframeLoad);
     controller.abort();
     window.removeEventListener("message", onMessage);
     // Free the rust-side objects so a remount starts from a clean slate.
