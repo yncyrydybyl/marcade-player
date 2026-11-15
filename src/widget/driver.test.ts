@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runWidgetPump } from "./driver";
+import { FALLBACK_AFTER_LOAD_MS, FALLBACK_CAP_MS, runWidgetPump } from "./driver";
 import { capsFromStrings } from "./capabilities";
 import type { Ffi } from "../matrix/ffi";
 
@@ -13,7 +13,8 @@ import type { Ffi } from "../matrix/ffi";
  *   `message` listener is attached — so the request isn't dropped into a
  *   not-yet-listening document. A cached bundle fires iframe `load` before its JS
  *   runs, so `load` is NOT a safe gate; the first widget message is. A timeout
- *   fallback covers a widget that never speaks first.
+ *   fallback covers a widget that never speaks first — counted from `load`, so
+ *   a slow download (#5) can't fire it before the widget listens.
  */
 describe("runWidgetPump lifecycle", () => {
   const winListeners: Record<string, Set<EventListener>> = {};
@@ -47,11 +48,13 @@ describe("runWidgetPump lifecycle", () => {
       uniffiDestroy: vi.fn(),
     };
     const ffi = { makeWidgetDriver: vi.fn(() => ({ driver, handle })) } as unknown as Ffi;
+    const iframeListeners: Record<string, Set<EventListener>> = {};
     const iframe = {
       contentWindow: {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (t: string, fn: EventListener) => (iframeListeners[t] ??= new Set()).add(fn),
+      removeEventListener: (t: string, fn: EventListener) => iframeListeners[t]?.delete(fn),
     } as unknown as HTMLIFrameElement;
+    const fireLoad = () => iframeListeners.load?.forEach((fn) => fn(new Event("load")));
     // Simulate the widget posting its first message (e.g. supported_api_versions)
     // from its own origin — this is what proves its listener is attached.
     const fireMessage = () =>
@@ -70,7 +73,7 @@ describe("runWidgetPump lifecycle", () => {
       iframe,
       mode: "strict",
     });
-    return { driver, handle, dispose, runSignals, fireMessage, ffi };
+    return { driver, handle, dispose, runSignals, fireMessage, fireLoad, iframeListeners, ffi };
   }
 
   it("attaches the message listener immediately but defers driver.run until the widget's first message", () => {
@@ -102,19 +105,41 @@ describe("runWidgetPump lifecycle", () => {
     expect(driver.run).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to starting after a timeout if the widget never speaks first", () => {
-    const { driver } = startPump();
+  it("falls back to starting shortly after the iframe loaded if the widget never speaks first", () => {
+    const { driver, fireLoad } = startPump();
+    fireLoad();
+    vi.advanceTimersByTime(FALLBACK_AFTER_LOAD_MS - 1);
     expect(driver.run).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(1);
+    expect(driver.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fire the fallback while a slow bundle is still loading (#5)", () => {
+    // NeoBoard from marcade.store took longer than the old fixed 3 s timer: the
+    // capabilities request went out before the widget listened and was lost.
+    const { driver, fireLoad, fireMessage } = startPump();
+    vi.advanceTimersByTime(10_000);
+    expect(driver.run).not.toHaveBeenCalled();
+    fireLoad();
+    fireMessage(); // the widget's first message, right after its document loaded
+    expect(driver.run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(FALLBACK_CAP_MS);
+    expect(driver.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts at the latest after the cap if load never arrives", () => {
+    const { driver } = startPump();
+    vi.advanceTimersByTime(FALLBACK_CAP_MS);
     expect(driver.run).toHaveBeenCalledTimes(1);
   });
 
   it("aborts + frees the FFI objects on dispose, idempotently", () => {
-    const { driver, handle, dispose, runSignals, fireMessage } = startPump();
+    const { driver, handle, dispose, runSignals, fireMessage, iframeListeners } = startPump();
     fireMessage();
     dispose();
     expect(runSignals[0]!.aborted).toBe(true);
     expect(winListeners.message?.size ?? 0).toBe(0);
+    expect(iframeListeners.load?.size ?? 0).toBe(0);
     expect(driver.uniffiDestroy).toHaveBeenCalledTimes(1);
     expect(handle.uniffiDestroy).toHaveBeenCalledTimes(1);
     dispose(); // idempotent
@@ -125,7 +150,7 @@ describe("runWidgetPump lifecycle", () => {
     const { driver, dispose, fireMessage } = startPump();
     dispose();
     fireMessage();
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(FALLBACK_CAP_MS);
     expect(driver.run).not.toHaveBeenCalled();
   });
 });
@@ -514,5 +539,157 @@ describe("runWidgetPump MSC2974 renegotiation", () => {
     fire({ api: "fromWidget", action: "supported_api_versions" });
     acquire()!({ read: [], send: [] });
     expect([...granted[0]]).toEqual(["send:state:net.nordeck.whiteboard"]);
+  });
+});
+
+/**
+ * Pump-vouched capabilities (#5): the 0.18 machine drops capability strings it
+ * can't parse (MSC4407 sticky events, MSC4515 rtc_transports) from the widget's
+ * request, and current NeoBoard stops on "Missing capabilities" without them.
+ * The pump lists them for consent and adds them back to notify_capabilities —
+ * approved only when the user approved them (or in probe mode).
+ */
+describe("runWidgetPump pump-vouched capabilities", () => {
+  const winListeners: Record<string, Set<EventListener>> = {};
+  const WIDGET_ORIGIN = "https://widget.example";
+  const STICKY = "org.matrix.msc4407.send.sticky_event";
+  const RTC = "org.matrix.msc4515.rtc_transports";
+  const NAV = "org.matrix.msc2931.navigate";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    (globalThis as unknown as { window: unknown }).window = {
+      addEventListener: (t: string, fn: EventListener) => (winListeners[t] ??= new Set()).add(fn),
+      removeEventListener: (t: string, fn: EventListener) => winListeners[t]?.delete(fn),
+    };
+  });
+  afterEach(() => {
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+    delete (globalThis as unknown as { window?: unknown }).window;
+    vi.useRealTimers();
+  });
+
+  function startPump(opts: { mode?: "strict" | "probe"; approved?: Set<string>; recvQueue?: string[] } = {}) {
+    let acquire: ((c: unknown) => unknown) | undefined;
+    const driver = {
+      run: vi.fn((_room: unknown, provider: { acquireCapabilities: (c: unknown) => unknown }) => {
+        acquire = provider.acquireCapabilities;
+        return new Promise<void>(() => {});
+      }),
+      uniffiDestroy: vi.fn(),
+    };
+    const recvQueue = [...(opts.recvQueue ?? [])];
+    const handle = {
+      send: vi.fn(async () => {}),
+      recv: vi.fn(() =>
+        recvQueue.length > 0 ? Promise.resolve<string | undefined>(recvQueue.shift()) : new Promise<string | undefined>(() => {}),
+      ),
+      uniffiDestroy: vi.fn(),
+    };
+    const ffi = { makeWidgetDriver: vi.fn(() => ({ driver, handle })) } as unknown as Ffi;
+    const posted: Record<string, unknown>[] = [];
+    const contentWindow = { postMessage: vi.fn((data: Record<string, unknown>) => posted.push(data)) };
+    const iframe = { contentWindow, addEventListener: () => {}, removeEventListener: () => {} } as unknown as HTMLIFrameElement;
+    const fire = (data: unknown) =>
+      winListeners.message?.forEach((fn) => fn({ source: contentWindow, origin: WIDGET_ORIGIN, data } as unknown as MessageEvent));
+    const requested: string[][] = [];
+    runWidgetPump({
+      ffi,
+      room: {},
+      widgetId: "w",
+      resolvedUrl: `${WIDGET_ORIGIN}/`,
+      iframe,
+      mode: opts.mode ?? "strict",
+      approved: opts.approved,
+      onCapabilitiesRequested: (req) => requested.push(req.map((r) => r.key)),
+    });
+    return { fire, posted, requested, acquire: () => acquire };
+  }
+
+  // The widget's answer to the machine's `capabilities` request.
+  const capsReply = {
+    api: "toWidget",
+    widgetId: "w",
+    requestId: "c1",
+    action: "capabilities",
+    data: {},
+    response: { capabilities: ["org.matrix.msc2762.receive.state_event:m.room.name", STICKY, RTC, "x.unknown.cap"] },
+  };
+  // The machine's notify_capabilities, without the strings it dropped.
+  const notify = JSON.stringify({
+    api: "toWidget",
+    widgetId: "w",
+    requestId: "n1",
+    action: "notify_capabilities",
+    data: {
+      requested: ["org.matrix.msc2762.receive.state_event:m.room.name"],
+      approved: ["org.matrix.msc2762.receive.state_event:m.room.name"],
+    },
+  });
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it("offers the dropped capabilities for consent, and nothing it doesn't vouch for", async () => {
+    const { fire, requested, acquire } = startPump();
+    fire(capsReply);
+    acquire()!({ read: [], send: [] });
+    expect(requested.at(-1)).toEqual([`pump:${STICKY}`, `pump:${RTC}`]);
+  });
+
+  it("adds approved ones back to notify_capabilities", async () => {
+    const { fire, posted } = startPump({ approved: new Set([`pump:${STICKY}`]), recvQueue: [notify] });
+    fire(capsReply);
+    await flush();
+    const data = posted.at(-1)!.data as { requested: string[]; approved: string[] };
+    expect(data.requested).toEqual(expect.arrayContaining([STICKY, RTC]));
+    expect(data.approved).toContain(STICKY);
+    expect(data.approved).not.toContain(RTC); // asked, not approved
+    expect(data.requested).not.toContain("x.unknown.cap");
+  });
+
+  it("approves nothing extra before consent; probe mode grants all", async () => {
+    const strict = startPump({ recvQueue: [notify] });
+    strict.fire(capsReply);
+    await flush();
+    expect((strict.posted.at(-1)!.data as { approved: string[] }).approved).toEqual([
+      "org.matrix.msc2762.receive.state_event:m.room.name",
+    ]);
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+    const probe = startPump({ mode: "probe", recvQueue: [notify] });
+    probe.fire(capsReply);
+    await flush();
+    expect((probe.posted.at(-1)!.data as { approved: string[] }).approved).toEqual(
+      expect.arrayContaining([STICKY, RTC]),
+    );
+  });
+
+  it("answers navigate itself: matrix.to only, and only once approved", async () => {
+    const open = vi.fn();
+    (globalThis as unknown as { window: { open: unknown } }).window.open = open;
+    const nav = (uri: string) => ({ api: "fromWidget", widgetId: "w", requestId: uri, action: NAV, data: { uri } });
+    const room = "https://matrix.to/#/!r:example.org";
+
+    const before = startPump();
+    before.fire(nav(room));
+    expect(before.posted.at(-1)!.response).toHaveProperty("error");
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+
+    const { fire, posted } = startPump({ approved: new Set([`pump:${NAV}`]) });
+    fire(nav("javascript:alert(1)"));
+    expect(posted.at(-1)!.response).toHaveProperty("error");
+    fire(nav(room));
+    expect(posted.at(-1)!.response).toEqual({});
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(room, "_blank", "noopener,noreferrer");
+  });
+
+  it("says yes to set_always_on_screen once approved", async () => {
+    const aos = { api: "fromWidget", widgetId: "w", requestId: "a1", action: "set_always_on_screen", data: { value: true } };
+    const before = startPump();
+    before.fire(aos);
+    expect(before.posted.at(-1)!.response).toHaveProperty("error");
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+    const after = startPump({ approved: new Set(["pump:m.always_on_screen"]) });
+    after.fire(aos);
+    expect(after.posted.at(-1)!.response).toEqual({ success: true });
   });
 });

@@ -120,6 +120,15 @@ interface StateEvent {
   type: string;
   state_key: string;
   content: Record<string, unknown>;
+  /** Present on events from `/state` and `/sync`; orders heroes when no summary exists. */
+  origin_server_ts?: number;
+}
+
+/** The `summary` block of a `/sync` room (spec: RoomSummary). */
+export interface SyncRoomSummary {
+  "m.heroes"?: string[];
+  "m.joined_member_count"?: number;
+  "m.invited_member_count"?: number;
 }
 
 /** Fetch a room's full state (all state events), or [] on error. */
@@ -183,14 +192,93 @@ function widgetsFromState(events: StateEvent[]): DiscoveredWidget[] {
   return parseRoomWidgets(widgetEvents);
 }
 
-/** Derive a display name from a room's state, falling back to alias/id. */
-function nameFromState(events: StateEvent[], roomId: string): string {
-  const name = events.find((e) => e.type === "m.room.name" && e.state_key === "")?.content?.name;
-  if (typeof name === "string" && name.trim()) return name;
-  const alias = events.find((e) => e.type === "m.room.canonical_alias" && e.state_key === "")
-    ?.content?.alias;
-  if (typeof alias === "string" && alias.trim()) return alias;
-  return roomId;
+/** At most this many heroes name a room (the spec's "first 5 members"). */
+const MAX_HEROES = 5;
+
+const MXC_RE = /^mxc:\/\/[^/]+\/[^/?#]+$/;
+
+function nonEmpty(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() ? v : undefined;
+}
+
+/**
+ * Name the room after its other members (the spec's "Calculating the display
+ * name for a room", worded like Element): "Alice", "Alice and Bob",
+ * "Alice and 3 others"; "Empty room" (or "Empty room (was Alice)") when only
+ * the user is left. `others` counts joined + invited members besides the user.
+ */
+function heroesToName(names: string[], others: number): string {
+  if (others <= 0) {
+    return names.length ? `Empty room (was ${names.join(", ")})` : "Empty room";
+  }
+  if (names.length === 0) return "Empty room";
+  if (names.length === 1 && others <= 1) return names[0];
+  if (names.length === 2 && others <= 2) return `${names[0]} and ${names[1]}`;
+  const rest = others - 1;
+  return `${names[0]} and ${rest} other${rest === 1 ? "" : "s"}`;
+}
+
+/**
+ * Display name + avatar for a room row, from its state events:
+ * `m.room.name` → `m.room.canonical_alias` → the room's heroes (DMs and other
+ * unnamed rooms) → the room id when the state says nothing at all.
+ *
+ * Heroes come from the `/sync` room `summary` when given (the server picks them;
+ * lazy-loading delivers their member events), else from the member events in a
+ * full `/state` response (joined/invited first, oldest first). The avatar is
+ * `m.room.avatar`, else — for a 1:1 room — the other member's avatar, like
+ * Element. Only mxc:// URIs are returned; the UI fetches them as authenticated
+ * thumbnails.
+ */
+export function roomSummaryFromState(
+  events: readonly StateEvent[],
+  roomId: string,
+  ownUserId: string,
+  summary?: SyncRoomSummary,
+): { name: string; avatarUrl?: string } {
+  const named = (type: string) => events.find((e) => e.type === type && e.state_key === "")?.content;
+  const roomAvatar = nonEmpty(named("m.room.avatar")?.url);
+  const avatarUrl = roomAvatar && MXC_RE.test(roomAvatar) ? roomAvatar : undefined;
+  const name = nonEmpty(named("m.room.name")?.name) ?? nonEmpty(named("m.room.canonical_alias")?.alias);
+  if (name) return { name, avatarUrl };
+
+  const members = events.filter((e) => e.type === "m.room.member" && e.state_key !== ownUserId);
+  const memberOf = (userId: string) => members.find((e) => e.state_key === userId);
+  const isIn = (e: StateEvent) => e.content.membership === "join" || e.content.membership === "invite";
+
+  let heroIds: string[];
+  let others: number;
+  if (summary?.["m.heroes"]) {
+    heroIds = summary["m.heroes"]
+      .filter((id): id is string => typeof id === "string" && id !== ownUserId)
+      .slice(0, MAX_HEROES);
+    const joined = summary["m.joined_member_count"];
+    const invited = summary["m.invited_member_count"];
+    // Counts include the user; without them, the heroes are all we know.
+    const counted = typeof joined === "number" || typeof invited === "number";
+    if (!counted && heroIds.length === 0) return { name: roomId, avatarUrl };
+    others = counted ? (joined ?? 0) + (invited ?? 0) - 1 : heroIds.length;
+  } else {
+    const byAge = (a: StateEvent, b: StateEvent) =>
+      (a.origin_server_ts ?? 0) - (b.origin_server_ts ?? 0) || a.state_key.localeCompare(b.state_key);
+    const present = members.filter(isIn).sort(byAge);
+    // Nobody else here: name it after who left (spec), if anyone did.
+    const pool = present.length ? present : [...members].sort(byAge);
+    heroIds = pool.slice(0, MAX_HEROES).map((e) => e.state_key);
+    others = present.length;
+    // No state at all (fetch failed): don't claim the room is empty.
+    if (heroIds.length === 0 && !events.some((e) => e.type === "m.room.member")) {
+      return { name: roomId, avatarUrl };
+    }
+  }
+
+  const heroNames = heroIds.map((id) => nonEmpty(memberOf(id)?.content.displayname) ?? id);
+  let dmAvatar: string | undefined;
+  if (!avatarUrl && others === 1 && heroIds.length === 1) {
+    const a = nonEmpty(memberOf(heroIds[0])?.content.avatar_url);
+    if (a && MXC_RE.test(a)) dmAvatar = a;
+  }
+  return { name: heroesToName(heroNames, others), avatarUrl: avatarUrl ?? dmAvatar };
 }
 
 /** Progress snapshot while {@link listRooms} streams rooms in. */
@@ -249,7 +337,7 @@ export async function listRooms(
       if (signal?.aborted) return;
       const id = ids[cursor++];
       const state = await fetchRoomState(s, id, signal).catch(() => [] as StateEvent[]);
-      rooms.push({ id, name: nameFromState(state, id), widgets: widgetsFromState(state) });
+      rooms.push({ id, ...roomSummaryFromState(state, id, s.userId), widgets: widgetsFromState(state) });
       loaded++;
       flush(false);
     }
@@ -262,9 +350,10 @@ export async function listRooms(
 }
 
 /**
- * Sync filter that returns, for every joined room, just its widget + name state
- * and no timeline/among the other noise. One `/sync` replaces thousands of
- * per-room `/state` calls when surfacing widget rooms across a large account.
+ * Sync filter that returns, for every joined room, just its widget, name and
+ * avatar state (plus the heroes' member events) and no timeline or other noise.
+ * One `/sync` replaces thousands of per-room `/state` calls when surfacing
+ * widget rooms across a large account.
  */
 const WIDGET_SCAN_FILTER = {
   presence: { not_types: ["*"] },
@@ -275,7 +364,15 @@ const WIDGET_SCAN_FILTER = {
     account_data: { not_types: ["*"] },
     state: {
       lazy_load_members: true,
-      types: [...WIDGET_STATE_TYPES, "m.room.name", "m.room.canonical_alias"],
+      // m.room.member: with lazy_load_members and no timeline the server sends
+      // only the heroes' member events (names for rooms without m.room.name).
+      types: [
+        ...WIDGET_STATE_TYPES,
+        "m.room.name",
+        "m.room.canonical_alias",
+        "m.room.avatar",
+        "m.room.member",
+      ],
     },
   },
 };
@@ -307,15 +404,37 @@ export async function listRoomsViaSync(
   const res = await csFetch(s, `/sync?timeout=0&filter=${filter}`, { signal });
   if (!res.ok) throw new Error(`sync scan failed: ${res.status} ${await res.text()}`);
   const data = (await res.json()) as {
-    rooms?: { join?: Record<string, { state?: { events?: StateEvent[] } }> };
+    rooms?: {
+      join?: Record<string, { state?: { events?: StateEvent[] }; summary?: SyncRoomSummary }>;
+    };
   };
   const join = data.rooms?.join ?? {};
   const rooms: RoomSummary[] = Object.entries(join).map(([id, r]) => {
     const events = r.state?.events ?? [];
-    return { id, name: nameFromState(events, id), widgets: widgetsFromState(events) };
+    return {
+      id,
+      ...roomSummaryFromState(events, id, s.userId, r.summary),
+      widgets: widgetsFromState(events),
+    };
   });
   onProgress?.({ total: total || rooms.length, loaded: rooms.length, rooms });
   return rooms;
+}
+
+/**
+ * Join a room, or accept a pending invite to it (the same call). Joining a room
+ * we are already in is a no-op on the server, so callers need not check first.
+ * The room id's server part is passed as `server_name`, so a room on another
+ * homeserver can be joined over federation.
+ */
+export async function joinRoom(s: SessionInfo, roomId: string): Promise<void> {
+  const server = roomId.split(":").slice(1).join(":");
+  const query = server ? `?server_name=${encodeURIComponent(server)}` : "";
+  const res = await csFetch(s, `/join/${encodeURIComponent(roomId)}${query}`, { method: "POST", body: "{}" });
+  if (res.ok) return;
+  const body = await res.text();
+  if (res.status === 403) throw new Error(`You are not invited to ${roomId}, or the room does not let you in (${body}).`);
+  throw new Error(`joining ${roomId} failed: ${res.status} ${body}`);
 }
 
 /** Create a fresh private room, returning its id. */

@@ -15,12 +15,16 @@
  * `qr-login`, `sso-login`, `qr-phase`, `qr-ready`, `qr-image`, `check-code-*`,
  * `user-code`, `homeserver-input`, `homeserver-status`, `bindings-status`).
  */
-import type { RefObject } from "react";
+import { useId, useState, type KeyboardEvent, type RefObject } from "react";
+import { suggestHomeservers } from "./homeservers";
 
 export type SignInMethod = "choose" | "qr" | "sso";
 
 export interface HomeserverField {
+  /** What the user typed; "" means the default shown as {@link placeholder}. */
   value: string;
+  /** The deployment's default homeserver, used while the field is empty. */
+  placeholder: string;
   onChange(v: string): void;
   onBlur(): void;
   status: { kind: "checking" | "error"; text: string } | null;
@@ -76,33 +80,93 @@ const PHASE_LABEL: Record<string, string> = {
 };
 
 function HomeserverInput({ hs, testId = "homeserver-input" }: { hs: HomeserverField; testId?: string }) {
+  const typed = hs.value.trim() || hs.placeholder;
+  const note = hs.status?.text ?? (hs.resolved && hs.resolved !== `https://${typed}` ? hs.resolved : "");
+  // Type-ahead (#10): well-known servers matching what was typed. The list
+  // floats over the content below, so it never moves the Continue button.
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const suggestions = open ? suggestHomeservers(hs.value) : [];
+  const listId = useId();
+  const pick = (name: string) => {
+    hs.onChange(name);
+    setOpen(false);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (suggestions.length === 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((i) => (i + step + suggestions.length) % suggestions.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pick(suggestions[Math.min(active, suggestions.length - 1)]!);
+    } else if (e.key === "Escape") {
+      setOpen(false);
+    }
+  };
   return (
     <label className="mc-hs-row">
       <span className="mc-block-label">Homeserver</span>
-      <input
-        className="mc-hs-input"
-        data-testid={testId}
-        value={hs.value}
-        onChange={(e) => hs.onChange(e.target.value)}
-        onBlur={hs.onBlur}
-        disabled={hs.disabled}
-        spellCheck={false}
-        autoCapitalize="none"
-        inputMode="url"
-        placeholder="example.org"
-      />
-      {hs.status ? (
-        <span
-          className={`mc-hs-status${hs.status.kind === "error" ? " mc-hs-status-error" : ""}`}
-          data-testid="homeserver-status"
-        >
-          {hs.status.text}
-        </span>
-      ) : hs.resolved && hs.resolved !== `https://${hs.value.trim()}` ? (
-        <span className="mc-hs-status" data-testid="homeserver-status">
-          {hs.resolved}
-        </span>
-      ) : null}
+      <span className="mc-hs-combo">
+        <input
+          className="mc-hs-input"
+          data-testid={testId}
+          value={hs.value}
+          onChange={(e) => {
+            hs.onChange(e.target.value);
+            setOpen(true);
+            setActive(0);
+          }}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            setOpen(false);
+            hs.onBlur();
+          }}
+          disabled={hs.disabled}
+          spellCheck={false}
+          autoCapitalize="none"
+          autoComplete="off"
+          inputMode="url"
+          placeholder={hs.placeholder}
+          role="combobox"
+          aria-expanded={suggestions.length > 0}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={suggestions.length > 0 ? `${listId}-${active}` : undefined}
+        />
+        {suggestions.length > 0 && (
+          <ul className="mc-hs-suggestions" id={listId} role="listbox" data-testid="server-suggestions">
+            {suggestions.map((name, i) => (
+              <li
+                key={name}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className={i === active ? "is-active" : ""}
+                // mousedown, not click: keep focus in the field (blur would close the list first)
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(name);
+                }}
+                onMouseEnter={() => setActive(i)}
+              >
+                {name}
+              </li>
+            ))}
+          </ul>
+        )}
+      </span>
+      {/* Always rendered, one line reserved: the lookup starts on blur, i.e. on
+          the mousedown of "Continue", and a line appearing here pushed the
+          button away before mouseup, so that first click got lost. */}
+      <span
+        className={`mc-hs-status${hs.status?.kind === "error" ? " mc-hs-status-error" : ""}`}
+        data-testid={note ? "homeserver-status" : undefined}
+        aria-live="polite"
+      >
+        {note}
+      </span>
     </label>
   );
 }
@@ -269,7 +333,10 @@ export function SignInScreen(props: SignInScreenProps) {
 
               <div className="mc-hs-inline">
                 <span className="mc-muted">
-                  Using <span data-testid="qr-homeserver">{homeserver.resolved || homeserver.value}</span>
+                  Using{" "}
+                  <span data-testid="qr-homeserver">
+                    {homeserver.resolved || homeserver.value.trim() || homeserver.placeholder}
+                  </span>
                 </span>
                 <button
                   type="button"
@@ -288,7 +355,6 @@ export function SignInScreen(props: SignInScreenProps) {
                     className="mc-btn mc-btn-secondary mc-btn-inline"
                     data-testid="qr-restart"
                     onClick={props.onRestartQr}
-                    disabled={!homeserver.value.trim()}
                   >
                     Use this server
                   </button>
@@ -313,7 +379,7 @@ export function SignInScreen(props: SignInScreenProps) {
                 className="mc-btn mc-btn-primary"
                 data-testid="sso-continue"
                 onClick={props.onStartSso}
-                disabled={busy || !homeserver.value.trim()}
+                disabled={busy}
               >
                 {busy ? "Signing in…" : "Continue"}
               </button>

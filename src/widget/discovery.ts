@@ -84,3 +84,24 @@ export function parseRoomWidgets(
   }
   return out;
 }
+
+/**
+ * The name to show for a widget (tab labels, the consent dialog): the event's
+ * `name`, else its `data.title`, else `fallback` (e.g. the catalog app's name),
+ * else the widget URL's host, else its id (the state key). Both name fields are
+ * chosen by whoever wrote the widget event, so callers that ask for trust (the
+ * consent dialog) show the widget's origin next to it.
+ */
+export function widgetDisplayName(
+  w: Pick<DiscoveredWidget, "widgetId" | "rawUrl" | "name" | "data">,
+  fallback?: string,
+): string {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  let host = "";
+  try {
+    host = new URL(w.rawUrl).hostname;
+  } catch {
+    /* template-only or malformed URL */
+  }
+  return text(w.name) || text(w.data?.title) || text(fallback) || host || w.widgetId;
+}

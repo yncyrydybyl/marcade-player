@@ -15,7 +15,13 @@ const KIND_LABEL: Record<RequestedCapability["kind"], string> = {
 const KIND_ORDER: RequestedCapability["kind"][] = ["send", "read", "flag"];
 
 export function ConsentDialog(props: {
-  widgetId: string;
+  /** The widget's display name (widgetDisplayName) — never the raw state key. */
+  widgetName: string;
+  /**
+   * The widget's origin. The name is whatever the widget event says, so the
+   * origin is shown with it: it is what the user actually grants.
+   */
+  origin: string;
   requested: readonly RequestedCapability[];
   /** Extra line of context, e.g. for a request made by an already-running widget. */
   note?: string;
@@ -48,10 +54,17 @@ export function ConsentDialog(props: {
       style={S.overlay}
     >
       <div style={S.card}>
-        <h2 style={S.title}>Allow “{props.widgetId}” to…</h2>
+        <h2 style={S.title}>Allow “{props.widgetName}” to…</h2>
         <p style={S.subtitle}>
-          This widget is asking for the following permissions in this room. Grant only
-          what you trust; you can decline any of them.
+          This widget
+          {props.origin && (
+            <>
+              {" "}
+              from <strong data-testid="consent-origin">{props.origin}</strong>
+            </>
+          )}{" "}
+          is asking for the following permissions in this room. Grant only what you trust;
+          you can decline any of them.
         </p>
         {props.note && (
           <p style={S.note} data-testid="consent-note">

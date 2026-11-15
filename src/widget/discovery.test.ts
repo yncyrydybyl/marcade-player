@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRoomWidgets, parseWidgetEvent } from "./discovery";
+import { parseRoomWidgets, parseWidgetEvent, widgetDisplayName } from "./discovery";
 
 describe("parseWidgetEvent", () => {
   it("parses a modern m.widget content", () => {
@@ -57,5 +57,23 @@ describe("parseRoomWidgets", () => {
       { stateKey: "c", content: { widget: { url: "https://c" } } },
     ]);
     expect(out.map((w) => w.widgetId)).toEqual(["a", "c"]);
+  });
+});
+
+describe("widgetDisplayName", () => {
+  const base = { widgetId: "!room%3Ax_%40u%3Ax_1793841068764", rawUrl: "https://apps.example.org/w/?a=$matrix_room_id" };
+
+  it("uses the event's name, then data.title", () => {
+    expect(widgetDisplayName({ ...base, name: "webxdc apps", data: { title: "T" } })).toBe("webxdc apps");
+    expect(widgetDisplayName({ ...base, name: "  ", data: { title: "Board" } })).toBe("Board");
+  });
+
+  it("then the caller's fallback, then the URL host — never the raw widget id", () => {
+    expect(widgetDisplayName(base, "NeoBoard")).toBe("NeoBoard");
+    expect(widgetDisplayName({ ...base, data: { title: 42 } })).toBe("apps.example.org");
+  });
+
+  it("falls back to the id only when nothing else is known", () => {
+    expect(widgetDisplayName({ ...base, rawUrl: "$template_only" })).toBe(base.widgetId);
   });
 });

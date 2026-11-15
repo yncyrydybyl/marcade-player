@@ -35,15 +35,17 @@ import {
   isAuthExpiredError,
   listRooms,
   listRoomsViaSync,
+  joinRoom,
   type RoomSummary,
   type SessionInfo,
 } from "./matrix/api";
 // Rooms load progressively (accounts can have thousands of rooms); track how many.
 import { resolveWidgetUrl } from "./widget/template";
 import { ensureWidgetTemplate, type WidgetApp, catalogAppForWidget } from "./apps/catalog";
-import type { DiscoveredWidget } from "./widget/discovery";
+import { widgetDisplayName, type DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
 import { widgetUrlProblem } from "./widget/urlcheck";
+import { type Tab, isNavEntry, navAction, navEntry, navUrl, tabFromSearch } from "./nav";
 import { RoomsTab } from "./tabs/RoomsTab";
 // Stale-while-revalidate room list: the last scan is cached locally per user.
 import { clearRoomsCache, createThrottledRoomsSaver, loadRoomsCache } from "./tabs/roomsCache";
@@ -51,7 +53,14 @@ import { mxcToAuthedThumbnailUrl, widgetIconSources } from "./widget/icon";
 import { WidgetIcon } from "./ui/WidgetIcon";
 import { AppsTab } from "./tabs/AppsTab";
 import { WishesTab } from "./tabs/WishesTab";
-import { clientHomeserver, getHomeserver, setHomeserver } from "./config";
+import {
+  HOMESERVER,
+  HOMESERVER_PLACEHOLDER,
+  clientHomeserver,
+  getHomeserver,
+  getSavedHomeserver,
+  setHomeserver,
+} from "./config";
 import { discoverHomeserver, type DiscoveredHomeserver } from "./matrix/wellKnown";
 import { SignInScreen, type SignInMethod } from "./ui/SignInScreen";
 import { UnlockScreen } from "./ui/UnlockScreen";
@@ -77,7 +86,6 @@ import "./App.css";
 // Apply the persisted theme before first paint (module scope, not an effect —
 // avoids a dark→light flash).
 applyThemePref(loadThemePref());
-type Tab = "rooms" | "apps" | "wishes";
 const TABS: { id: Tab; label: string }[] = [
   { id: "rooms", label: "Rooms" },
   { id: "apps", label: "Apps" },
@@ -166,8 +174,10 @@ interface OpenWidgetState {
   url: string;
   /** Raw (template) URL — what the shareable deep-link carries. */
   rawUrl: string;
-  /** Display label for the tab (room name, falling back to the room id). */
+  /** Tab label: the widget's own name (widgetDisplayName). */
   name: string;
+  /** The room's name (falling back to its id), shown in the tab's tooltip. */
+  roomName: string;
   /** mxc:// icon from the widget event (data.avatar_url), for the tab strip. */
   avatarUrl?: string;
   /** Raw `waitForIframeLoad` from the widget event — diagnostic only (driver.ts). */
@@ -216,7 +226,8 @@ export function readWidgetDeepLink(): WidgetDeepLink | null {
 export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
   const [error, setError] = useState<string>("");
-  const [tab, setTab] = useState<Tab>("rooms");
+  // `?tab=` restores the section on reload (the history sync below writes it).
+  const [tab, setTab] = useState<Tab>(() => tabFromSearch(window.location.search));
   // If this page was opened as the OIDC callback popup, hand the URL back to the
   // opener and close — computed once so the render can short-circuit (see below).
   const [oidcPopup] = useState(() => handleOidcPopupCallback());
@@ -235,9 +246,12 @@ export function App() {
   const [authExpired, setAuthExpired] = useState<null | { soft: boolean }>(null);
 
   // Login flow state. The homeserver is the user's pick on the login card
-  // (remembered per browser), seeded from the deployment default. The QR
-  // rendezvous session is created THERE, so it must be right before scanning.
-  const [homeserverInput, setHomeserverInput] = useState<string>(() => getHomeserver());
+  // (remembered per browser); an empty field means the deployment default,
+  // which the field shows as its placeholder (a pre-filled value got typed
+  // into). The QR rendezvous session is created THERE, so it must be right
+  // before scanning.
+  const [homeserverInput, setHomeserverInput] = useState<string>(() => getSavedHomeserver());
+  const homeserverTarget = homeserverInput.trim() || HOMESERVER;
   // Sign-in screen step (ADR 0012) + QR cancel/restart plumbing: aborting the
   // pending generate() is how "back" and "use another server" work.
   const [signInMethod, setSignInMethod] = useState<SignInMethod>("choose");
@@ -251,7 +265,7 @@ export function App() {
   const [hsStatus, setHsStatus] = useState<{ kind: "checking" | "error"; text: string } | null>(null);
   const hsDiscovery = useRef<Promise<DiscoveredHomeserver> | null>(null);
   const resolveHomeserver = useCallback(async (): Promise<DiscoveredHomeserver> => {
-    const input = homeserverInput.trim();
+    const input = homeserverTarget;
     if (hsResolved && hsResolved.input === input) return hsResolved;
     if (!hsDiscovery.current) {
       setHsStatus({ kind: "checking", text: "Looking up homeserver…" });
@@ -270,8 +284,15 @@ export function App() {
         });
     }
     return hsDiscovery.current;
-  }, [homeserverInput, hsResolved]);
-  const loginHomeserver = hsResolved && hsResolved.input === homeserverInput.trim() ? hsResolved.baseUrl : "";
+  }, [homeserverTarget, hsResolved]);
+  const loginHomeserver = hsResolved && hsResolved.input === homeserverTarget ? hsResolved.baseUrl : "";
+  // Look the typed (or picked) server up shortly after typing stops, so the
+  // card shows where it resolves to — or why not — before the user commits.
+  useEffect(() => {
+    if (!homeserverInput.trim()) return;
+    const t = setTimeout(() => void resolveHomeserver().catch(() => {}), 700);
+    return () => clearTimeout(t);
+  }, [homeserverInput, resolveHomeserver]);
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrImage, setQrImage] = useState<string>("");
   const [submitCode, setSubmitCode] = useState<((code: number) => Promise<void>) | null>(null);
@@ -340,6 +361,7 @@ export function App() {
   // sees progress instead of a frozen page (sync start / room wait / handshake).
   const [opening, setOpening] = useState<{ roomId: string; phase: string } | null>(null);
   const activeOpenWidget = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
+  const widgetViewShown = !!activeWidgetKey || !!opening;
   // (assigned every render — see cryptoModalBusyRef above)
   // Help + settings dialogs (topbar).
   const [helpOpen, setHelpOpen] = useState(false);
@@ -389,7 +411,18 @@ export function App() {
         const waitForIframeLoad = p.get("waitForIframeLoad") !== "false";
         const key = `${roomId}::${widgetId}`;
         setOpenWidgets([
-          { key, ffi, room, roomId, widgetId, url, rawUrl: widgetUrl, name: roomId, waitForIframeLoad },
+          {
+            key,
+            ffi,
+            room,
+            roomId,
+            widgetId,
+            url,
+            rawUrl: widgetUrl,
+            name: widgetDisplayName({ widgetId, rawUrl: widgetUrl }),
+            roomName: roomId,
+            waitForIframeLoad,
+          },
         ]);
         setActiveWidgetKey(key);
       }
@@ -966,7 +999,10 @@ export function App() {
         u.searchParams.set("widgetId", w.widgetId);
         u.searchParams.set("parentUrl", cleanParentUrl());
         const url = u.toString();
-        const name = rooms.find((r) => r.id === roomId)?.name || w.name || roomId;
+        // Label the tab with the WIDGET: two widgets of one room must not share
+        // a label; the room name goes in the tooltip.
+        const name = widgetDisplayName(w, catalogAppForWidget(w)?.name);
+        const roomName = rooms.find((r) => r.id === roomId)?.name || roomId;
         setOpenWidgets((prev) =>
           prev.some((o) => o.key === key)
             ? prev
@@ -981,6 +1017,7 @@ export function App() {
                   url,
                   rawUrl: w.rawUrl,
                   name,
+                  roomName,
                   avatarUrl: w.avatarUrl,
                   waitForIframeLoad: w.waitForIframeLoad,
                 },
@@ -1025,22 +1062,53 @@ export function App() {
     [openWidget, refreshRooms],
   );
 
-  // Keep the address bar in sync with the ACTIVE widget: the URL always is the
-  // shareable deep-link for what's on screen (`?widget=…&room=…`), and reverts
-  // to the plain path when no widget view is shown. replaceState: no history spam.
+  // Keep browser history in sync with the view (src/nav.ts): every section and
+  // every widget shown is its own entry, so Back from a widget returns to the
+  // overview instead of leaving the Player, and Forward reopens the widget. The
+  // URL is the shareable deep-link for what's on screen (`?widget=…&room=…`,
+  // `?tab=…`). A view restored by popstate only fixes up its own entry.
+  const navFromPop = useRef(false);
   useEffect(() => {
     try {
-      const active = openWidgets.find((o) => o.key === activeWidgetKey);
-      if (active) {
-        const q = new URLSearchParams({ widget: active.rawUrl, room: active.roomId });
-        window.history.replaceState(null, "", `${window.location.pathname}?${q.toString()}`);
+      const active = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
+      const next = navEntry(tab, active?.key ?? null);
+      const url = navUrl(window.location.pathname, tab, active);
+      const fromPop = navFromPop.current;
+      navFromPop.current = false;
+      if (!fromPop && navAction(window.history.state, next) === "push") {
+        window.history.pushState(next, "", url);
       } else {
-        window.history.replaceState(null, "", window.location.pathname);
+        window.history.replaceState(next, "", url);
       }
     } catch {
       /* URL cosmetics only */
     }
-  }, [activeWidgetKey, openWidgets]);
+  }, [tab, activeWidgetKey, openWidgets]);
+
+  // Back/Forward: show the entry's view. Widgets stay open (and running) while
+  // the overview is shown; an entry whose widget was closed since falls back to
+  // its section.
+  const viewRef = useRef({ tab, activeWidgetKey, openWidgets });
+  viewRef.current = { tab, activeWidgetKey, openWidgets };
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const s = isNavEntry(e.state) ? e.state : navEntry(tabFromSearch(window.location.search), null);
+      const cur = viewRef.current;
+      const widget = s.widget && cur.openWidgets.some((o) => o.key === s.widget) ? s.widget : null;
+      setError("");
+      if (s.tab === cur.tab && widget === cur.activeWidgetKey) {
+        // Nothing re-renders, so fix the entry here (its widget may be gone).
+        const active = cur.openWidgets.find((o) => o.key === widget) ?? null;
+        window.history.replaceState(navEntry(s.tab, widget), "", navUrl(window.location.pathname, s.tab, active));
+        return;
+      }
+      navFromPop.current = true;
+      setTab(s.tab);
+      setActiveWidgetKey(widget);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // The core flow: place a widget (given by URL) into a room and render it. The
   // target room comes from the link; when absent we create a fresh room so the
@@ -1061,6 +1129,9 @@ export function App() {
         // parameter template appended, matching Apps-tab installs — otherwise the
         // resolved iframe URL lacks the matrix_* params and the widget rejects it.
         const templatedUrl = ensureWidgetTemplate(rawUrl.trim());
+        // A deep link to a room we were only invited to (or have not joined) has to
+        // join first: reading its widgets and syncing it both need membership.
+        if (roomId?.trim()) await joinRoom(sessionInfo, roomId.trim());
         const target = roomId?.trim() || (await createRoom(sessionInfo, "Widget"));
         // Reuse an already-installed widget with the SAME url — the address bar
         // doubles as the deep-link now, so reloading/sharing it must reopen the
@@ -1264,6 +1335,7 @@ export function App() {
           error={error}
           homeserver={{
             value: homeserverInput,
+            placeholder: HOMESERVER_PLACEHOLDER,
             onChange: (v) => {
               setHomeserverInput(v);
               setHsStatus(null);
@@ -1450,8 +1522,11 @@ export function App() {
         </div>
       )}
 
-      {activeWidgetKey || opening ? (
-        <section className="mc-widget-view" data-testid="widget-host">
+      {/* The widget view stays MOUNTED while the overview is shown: unmounting
+          it tore down every open widget's iframe and driver, so leaving a widget
+          (Back, the ← button, a section tab) hung up a running call. */}
+      {(openWidgets.length > 0 || opening) && (
+        <section className="mc-widget-view" data-testid="widget-host" hidden={!widgetViewShown}>
           <div className="mc-widget-bar">
             <button
               type="button"
@@ -1459,7 +1534,7 @@ export function App() {
               data-testid="widget-close"
               onClick={() => setActiveWidgetKey(null)}
             >
-              ← Rooms
+              ← {TABS.find((t) => t.id === tab)?.label ?? "Rooms"}
             </button>
             <div className="mc-wtabs" role="tablist" aria-label="Open widgets">
               {openWidgets.map((o) => (
@@ -1469,7 +1544,7 @@ export function App() {
                     role="tab"
                     aria-selected={o.key === activeWidgetKey}
                     className="mc-wtab-btn"
-                    title={o.roomId}
+                    title={`${o.name} · ${o.roomName}`}
                     onClick={() => setActiveWidgetKey(o.key)}
                   >
                     {/* Widget icon: avatar → origin favicon → glyph (never breaks layout). */}
@@ -1528,6 +1603,7 @@ export function App() {
                   ffi={o.ffi}
                   room={o.room}
                   widgetId={o.widgetId}
+                  widgetName={o.name}
                   resolvedUrl={o.url}
                   waitForIframeLoad={o.waitForIframeLoad}
                   rtcTransports={rtcTransports}
@@ -1536,7 +1612,8 @@ export function App() {
             ))}
           </div>
         </section>
-      ) : (
+      )}
+      {!widgetViewShown && (
       <div className="mc-body">
         {openWidgets.length > 0 && (
           <button

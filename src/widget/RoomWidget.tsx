@@ -127,6 +127,8 @@ export function RoomWidget(props: {
   ffi: Ffi;
   room: RoomInterface;
   widgetId: string;
+  /** Display name for the consent dialog (widgetDisplayName). */
+  widgetName: string;
   resolvedUrl: string;
   /**
    * The widget event's raw `waitForIframeLoad` flag. DIAGNOSTIC ONLY — it does
@@ -362,7 +364,8 @@ export function RoomWidget(props: {
     if (renegotiation) {
       return (
         <ConsentDialog
-          widgetId={props.widgetId}
+          widgetName={props.widgetName}
+          origin={origin}
           requested={renegotiation.newly}
           note="This widget is already running and is asking for more. Allowing reloads it once; after that the permission is remembered."
           onDecision={(decision) => settleRenegotiation(renegotiation.asked, decision)}
@@ -370,10 +373,10 @@ export function RoomWidget(props: {
       );
     }
     return showConsent ? (
-      <ConsentDialog widgetId={props.widgetId} requested={requested!} onDecision={decide} />
+      <ConsentDialog widgetName={props.widgetName} origin={origin} requested={requested!} onDecision={decide} />
     ) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showConsent, requested, renegotiation, props.widgetId]);
+  }, [showConsent, requested, renegotiation, props.widgetName, origin]);
 
   const banner = pumpError
     ? `Widget error: ${pumpError}`
