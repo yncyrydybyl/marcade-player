@@ -17,6 +17,8 @@ import {
   filterCapabilities,
   listPumpCapabilities,
   listRequestedCapabilities,
+  ALWAYS_ON_SCREEN_CAPABILITY,
+  NAVIGATE_CAPABILITY,
   pumpCapabilityKey,
   type Mode,
   type RequestedCapability,
@@ -197,6 +199,32 @@ export function runWidgetPump(opts: WidgetPumpOptions): () => void {
         iframe.contentWindow?.postMessage(reply, target);
       });
       return; // handled — don't forward to the machine
+    }
+    // Actions the machine rejects as unknown variants, answered here, each only
+    // once its pump-vouched capability is approved.
+    const pumpAnswer = (cap: string, answer: () => Record<string, unknown>) => {
+      const allowed = mode === "probe" || !!opts.approved?.has(pumpCapabilityKey(cap));
+      const response = allowed ? answer() : { error: { message: `${cap} not approved` } };
+      const reply = { ...(event.data as Record<string, unknown>), response };
+      opts.onTraffic?.("out", reply);
+      iframe.contentWindow?.postMessage(reply, mode === "strict" ? (expectedOrigin ?? "") : "*");
+    };
+    // MSC2931 navigate: only matrix.to links (opened in a new tab; this Player
+    // has no room view to switch to) — never an arbitrary URL a widget hands us.
+    if (msg?.api === "fromWidget" && msg.action === NAVIGATE_CAPABILITY) {
+      const uri = (event.data as { data?: { uri?: unknown } }).data?.uri;
+      pumpAnswer(NAVIGATE_CAPABILITY, () => {
+        if (typeof uri !== "string" || !uri.startsWith("https://matrix.to/#/")) {
+          return { error: { message: "only matrix.to links can be opened" } };
+        }
+        window.open(uri, "_blank", "noopener,noreferrer");
+        return {};
+      });
+      return;
+    }
+    if (msg?.api === "fromWidget" && msg.action === "set_always_on_screen") {
+      pumpAnswer(ALWAYS_ON_SCREEN_CAPABILITY, () => ({ success: true }));
+      return;
     }
     // Widget-supplied data: JSON.stringify can throw (circular/BigInt) and
     // handle.send can reject — neither may kill the window message listener.

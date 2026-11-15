@@ -376,6 +376,7 @@ describe("runWidgetPump pump-vouched capabilities", () => {
   const WIDGET_ORIGIN = "https://widget.example";
   const STICKY = "org.matrix.msc4407.send.sticky_event";
   const RTC = "org.matrix.msc4515.rtc_transports";
+  const NAV = "org.matrix.msc2931.navigate";
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -481,5 +482,36 @@ describe("runWidgetPump pump-vouched capabilities", () => {
     expect((probe.posted.at(-1)!.data as { approved: string[] }).approved).toEqual(
       expect.arrayContaining([STICKY, RTC]),
     );
+  });
+
+  it("answers navigate itself: matrix.to only, and only once approved", async () => {
+    const open = vi.fn();
+    (globalThis as unknown as { window: { open: unknown } }).window.open = open;
+    const nav = (uri: string) => ({ api: "fromWidget", widgetId: "w", requestId: uri, action: NAV, data: { uri } });
+    const room = "https://matrix.to/#/!r:example.org";
+
+    const before = startPump();
+    before.fire(nav(room));
+    expect(before.posted.at(-1)!.response).toHaveProperty("error");
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+
+    const { fire, posted } = startPump({ approved: new Set([`pump:${NAV}`]) });
+    fire(nav("javascript:alert(1)"));
+    expect(posted.at(-1)!.response).toHaveProperty("error");
+    fire(nav(room));
+    expect(posted.at(-1)!.response).toEqual({});
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(room, "_blank", "noopener,noreferrer");
+  });
+
+  it("says yes to set_always_on_screen once approved", async () => {
+    const aos = { api: "fromWidget", widgetId: "w", requestId: "a1", action: "set_always_on_screen", data: { value: true } };
+    const before = startPump();
+    before.fire(aos);
+    expect(before.posted.at(-1)!.response).toHaveProperty("error");
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+    const after = startPump({ approved: new Set(["pump:m.always_on_screen"]) });
+    after.fire(aos);
+    expect(after.posted.at(-1)!.response).toEqual({ success: true });
   });
 });

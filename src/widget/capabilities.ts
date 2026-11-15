@@ -155,13 +155,25 @@ export function allCapabilityKeys(caps: WidgetCaps): Set<string> {
  * for itself (driver.ts adds them back to `notify_capabilities` once approved).
  * Current NeoBoard lists all three in its INITIAL capabilities and stops on
  * "Missing capabilities" without them (#5). Sticky events (MSC4407) go out as
- * ordinary events until the SDK learns them — the label says so.
+ * ordinary events until the SDK learns them — the label says so. BarCamp's
+ * toolkit registration requires `timeline:*` and `navigate` the same way (#2);
+ * the machine still serves only the open room, and the pump answers navigate.
+ * Element Call asks for `m.always_on_screen` and calls `set_always_on_screen`
+ * on join; the machine rejects that action as an unknown variant, an uncaught
+ * error in the widget (#2). Open widgets already keep running behind the
+ * overview, so the pump just says yes.
  */
 export const PUMP_CAPABILITIES: Readonly<Record<string, string>> = {
   "org.matrix.msc4515.rtc_transports": "Discover your homeserver's call servers (MatrixRTC)",
   "org.matrix.msc4407.send.sticky_event": "Send sticky events (sent as ordinary events by this Player)",
   "org.matrix.msc4407.receive.sticky_event": "Receive sticky events",
+  "org.matrix.msc2762.timeline:*": "Read other rooms' timelines (this Player only gives it the open room)",
+  "org.matrix.msc2931.navigate": "Open matrix.to links in a new tab",
+  "m.always_on_screen": "Keep running while you browse other sections",
 };
+
+export const NAVIGATE_CAPABILITY = "org.matrix.msc2931.navigate";
+export const ALWAYS_ON_SCREEN_CAPABILITY = "m.always_on_screen";
 
 export function pumpCapabilityKey(raw: string): string {
   return `pump:${raw}`;
