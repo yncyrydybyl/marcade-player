@@ -560,6 +560,7 @@ body {
 .mc-modal-title { margin: 0; font-size: 1.1rem; }
 .mc-modal-err { margin: 0.8rem 0 0; color: var(--err); font-size: 0.82rem; word-break: break-word; }
 .mc-modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.2rem; }
+.mc-build { margin-right: auto; align-self: center; font-size: 0.75rem; }
 
 .mc-wish { max-width: 560px; }
 .mc-widget-host { margin-top: 1.5rem; border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; }
