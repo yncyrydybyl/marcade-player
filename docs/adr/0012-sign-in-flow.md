@@ -55,3 +55,21 @@ Users could not tell that:
 - The homeserver field is no longer on the first step; the QR path uses the
   configured default unless changed. On a stock Synapse the rendezvous created
   there lives 60 s (ADR 0011 amendment, #11), which the 45 s renewal covers.
+
+## Amendment (2026-11-15, #10): any homeserver, type-ahead, resolved first
+
+- The homeserver field offers completions as you type: a bundled, ranked list
+  of public server names (`src/ui/homeservers.ts`), prefix matches first, with
+  ↑/↓/Enter/Esc. It is a snapshot shipped with the Player and never fetched at
+  runtime. Until marcade-matrix-domains publishes `domains.json` it is that
+  project's `data/seed.json`, whose order is the ranking (no source publishes
+  per-server user counts; the project ranks by a popularity proxy).
+- The typed or picked server is looked up 700 ms after typing stops, so the
+  card shows the resolved client-API URL, or an inline error, before the user
+  commits. The lookup on blur stays as the fallback.
+- The list floats over the content below it: a line appearing under the field
+  used to move "Continue" between mousedown and mouseup.
+- Verification-first after a non-QR login is unchanged from the unlock step
+  above (emoji comparison as the primary action, recovery key secondary).
+- New test id: `server-suggestions`. The field keeps `homeserver-input` and
+  `homeserver-status`.

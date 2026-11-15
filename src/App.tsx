@@ -285,6 +285,13 @@ export function App() {
     return hsDiscovery.current;
   }, [homeserverTarget, hsResolved]);
   const loginHomeserver = hsResolved && hsResolved.input === homeserverTarget ? hsResolved.baseUrl : "";
+  // Look the typed (or picked) server up shortly after typing stops, so the
+  // card shows where it resolves to — or why not — before the user commits.
+  useEffect(() => {
+    if (!homeserverInput.trim()) return;
+    const t = setTimeout(() => void resolveHomeserver().catch(() => {}), 700);
+    return () => clearTimeout(t);
+  }, [homeserverInput, resolveHomeserver]);
   const [phase, setPhase] = useState<QrPhase | "">("");
   const [qrImage, setQrImage] = useState<string>("");
   const [submitCode, setSubmitCode] = useState<((code: number) => Promise<void>) | null>(null);
