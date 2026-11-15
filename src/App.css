@@ -573,6 +573,8 @@ body {
   min-height: 0;
   width: 100%;
 }
+/* Kept mounted behind the overview so open widgets keep running. */
+.mc-widget-view[hidden] { display: none; }
 .mc-widget-bar {
   display: flex;
   align-items: center;

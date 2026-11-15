@@ -44,6 +44,7 @@ import { ensureWidgetTemplate, type WidgetApp, catalogAppForWidget } from "./app
 import { widgetDisplayName, type DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
 import { widgetUrlProblem } from "./widget/urlcheck";
+import { type Tab, isNavEntry, navAction, navEntry, navUrl, tabFromSearch } from "./nav";
 import { RoomsTab } from "./tabs/RoomsTab";
 // Stale-while-revalidate room list: the last scan is cached locally per user.
 import { clearRoomsCache, createThrottledRoomsSaver, loadRoomsCache } from "./tabs/roomsCache";
@@ -84,7 +85,6 @@ import "./App.css";
 // Apply the persisted theme before first paint (module scope, not an effect —
 // avoids a dark→light flash).
 applyThemePref(loadThemePref());
-type Tab = "rooms" | "apps" | "wishes";
 const TABS: { id: Tab; label: string }[] = [
   { id: "rooms", label: "Rooms" },
   { id: "apps", label: "Apps" },
@@ -225,7 +225,8 @@ export function readWidgetDeepLink(): WidgetDeepLink | null {
 export function App() {
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
   const [error, setError] = useState<string>("");
-  const [tab, setTab] = useState<Tab>("rooms");
+  // `?tab=` restores the section on reload (the history sync below writes it).
+  const [tab, setTab] = useState<Tab>(() => tabFromSearch(window.location.search));
   // If this page was opened as the OIDC callback popup, hand the URL back to the
   // opener and close — computed once so the render can short-circuit (see below).
   const [oidcPopup] = useState(() => handleOidcPopupCallback());
@@ -352,6 +353,7 @@ export function App() {
   // sees progress instead of a frozen page (sync start / room wait / handshake).
   const [opening, setOpening] = useState<{ roomId: string; phase: string } | null>(null);
   const activeOpenWidget = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
+  const widgetViewShown = !!activeWidgetKey || !!opening;
   // (assigned every render — see cryptoModalBusyRef above)
   // Help + settings dialogs (topbar).
   const [helpOpen, setHelpOpen] = useState(false);
@@ -1032,22 +1034,53 @@ export function App() {
     });
   }, []);
 
-  // Keep the address bar in sync with the ACTIVE widget: the URL always is the
-  // shareable deep-link for what's on screen (`?widget=…&room=…`), and reverts
-  // to the plain path when no widget view is shown. replaceState: no history spam.
+  // Keep browser history in sync with the view (src/nav.ts): every section and
+  // every widget shown is its own entry, so Back from a widget returns to the
+  // overview instead of leaving the Player, and Forward reopens the widget. The
+  // URL is the shareable deep-link for what's on screen (`?widget=…&room=…`,
+  // `?tab=…`). A view restored by popstate only fixes up its own entry.
+  const navFromPop = useRef(false);
   useEffect(() => {
     try {
-      const active = openWidgets.find((o) => o.key === activeWidgetKey);
-      if (active) {
-        const q = new URLSearchParams({ widget: active.rawUrl, room: active.roomId });
-        window.history.replaceState(null, "", `${window.location.pathname}?${q.toString()}`);
+      const active = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
+      const next = navEntry(tab, active?.key ?? null);
+      const url = navUrl(window.location.pathname, tab, active);
+      const fromPop = navFromPop.current;
+      navFromPop.current = false;
+      if (!fromPop && navAction(window.history.state, next) === "push") {
+        window.history.pushState(next, "", url);
       } else {
-        window.history.replaceState(null, "", window.location.pathname);
+        window.history.replaceState(next, "", url);
       }
     } catch {
       /* URL cosmetics only */
     }
-  }, [activeWidgetKey, openWidgets]);
+  }, [tab, activeWidgetKey, openWidgets]);
+
+  // Back/Forward: show the entry's view. Widgets stay open (and running) while
+  // the overview is shown; an entry whose widget was closed since falls back to
+  // its section.
+  const viewRef = useRef({ tab, activeWidgetKey, openWidgets });
+  viewRef.current = { tab, activeWidgetKey, openWidgets };
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const s = isNavEntry(e.state) ? e.state : navEntry(tabFromSearch(window.location.search), null);
+      const cur = viewRef.current;
+      const widget = s.widget && cur.openWidgets.some((o) => o.key === s.widget) ? s.widget : null;
+      setError("");
+      if (s.tab === cur.tab && widget === cur.activeWidgetKey) {
+        // Nothing re-renders, so fix the entry here (its widget may be gone).
+        const active = cur.openWidgets.find((o) => o.key === widget) ?? null;
+        window.history.replaceState(navEntry(s.tab, widget), "", navUrl(window.location.pathname, s.tab, active));
+        return;
+      }
+      navFromPop.current = true;
+      setTab(s.tab);
+      setActiveWidgetKey(widget);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // The core flow: place a widget (given by URL) into a room and render it. The
   // target room comes from the link; when absent we create a fresh room so the
@@ -1458,8 +1491,11 @@ export function App() {
         </div>
       )}
 
-      {activeWidgetKey || opening ? (
-        <section className="mc-widget-view" data-testid="widget-host">
+      {/* The widget view stays MOUNTED while the overview is shown: unmounting
+          it tore down every open widget's iframe and driver, so leaving a widget
+          (Back, the ← button, a section tab) hung up a running call. */}
+      {(openWidgets.length > 0 || opening) && (
+        <section className="mc-widget-view" data-testid="widget-host" hidden={!widgetViewShown}>
           <div className="mc-widget-bar">
             <button
               type="button"
@@ -1467,7 +1503,7 @@ export function App() {
               data-testid="widget-close"
               onClick={() => setActiveWidgetKey(null)}
             >
-              ← Rooms
+              ← {TABS.find((t) => t.id === tab)?.label ?? "Rooms"}
             </button>
             <div className="mc-wtabs" role="tablist" aria-label="Open widgets">
               {openWidgets.map((o) => (
@@ -1545,7 +1581,8 @@ export function App() {
             ))}
           </div>
         </section>
-      ) : (
+      )}
+      {!widgetViewShown && (
       <div className="mc-body">
         {openWidgets.length > 0 && (
           <button
