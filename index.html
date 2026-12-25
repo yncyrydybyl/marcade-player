@@ -6,6 +6,34 @@
     <title>Marcade</title>
     <!-- Runtime config (homeserver override); must run before the module bundle. -->
     <script src="/config.js"></script>
+    <!--
+      Startup fallback: if the module bundle cannot run (old iOS/iPadOS WebKit, blocked
+      script, syntax error), show why instead of a white page. Classic script on purpose,
+      so it runs where the bundle does not. Silent once the app has rendered.
+    -->
+    <script>
+      (function () {
+        var shown = false;
+        function show(detail) {
+          var root = document.getElementById("root");
+          if (shown || !root || root.children.length) return;
+          shown = true;
+          var box = document.createElement("div");
+          box.setAttribute("style", "font:16px/1.45 system-ui,sans-serif;color:#e8e8ef;background:#15161c;padding:24px;max-width:36rem;margin:12vh auto;border-radius:14px");
+          box.innerHTML = '<h2 style="margin:0 0 .5rem">Marcade could not start</h2><p>This browser could not run Marcade. On an iPhone or iPad, please update iOS/iPadOS (Settings → General → Software Update) and try again.</p><p style="color:#9a9aa8;font-size:13px;word-break:break-word"></p><button style="margin-top:.5rem;padding:.6rem 1rem;border-radius:9px;border:0;background:#7c6cff;color:#fff;font-weight:600">Try again</button>';
+          box.querySelector("p:last-of-type").textContent = "Details: " + detail + " — " + navigator.userAgent;
+          box.querySelector("button").onclick = function () { location.reload(); };
+          root.appendChild(box);
+        }
+        window.addEventListener("error", function (e) {
+          show(e && e.message ? e.message : "a script failed to load");
+        }, true);
+        window.addEventListener("unhandledrejection", function (e) {
+          show(String(e && e.reason));
+        });
+        setTimeout(function () { show("the app did not start within 20 seconds"); }, 20000);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
