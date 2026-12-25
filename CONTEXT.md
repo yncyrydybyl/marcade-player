@@ -146,7 +146,7 @@ _Avoid_: "DM" (it is a bot-created room with fixed power levels, not a DM)
 
 ## Guests (ADR 0035)
 
-**Guest account**: a `marcade.app` account made in one tap by the cabinet provisioner,
-marked with Synapse `user_type` `io.marcade.guest`. It **stays home**: it can only join
-rooms created on `marcade.app` and cannot invite other servers' users. **Keeping** it
-(password or e-mail) clears the mark. Not Matrix's built-in `kind=guest`.
+**Guest account**: a `marcade.app` account `@guest_…` made in one tap by the cabinet
+provisioner. It **stays home**: it can only join rooms created on `marcade.app` and cannot
+invite other servers' users. **Keeping** it (setting a password) lists it in the **kept
+registry** room and lifts the limit. Not Matrix's built-in `kind=guest`.

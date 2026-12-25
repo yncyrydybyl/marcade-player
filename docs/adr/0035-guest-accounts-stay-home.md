@@ -63,10 +63,26 @@ Guests must not become a way to roam the federation (spam, joining other servers
 - A signed-out phone opens a shared link, taps "Join as guest", and is in the app in
   under 10 s (e2e, to write).
 
+## Amendment (2026-12-25): guests are `guest_*`, kept guests are listed in a registry room
+
+Replaces the `user_type` mark of Decision 1 and 4. MAS never issues the Synapse admin scope to the
+provisioner's `client_credentials` client (only interactive grants may hold it), so the first
+deploy could not mark anyone and every guest creation failed closed.
+
+1. **A guest is a `marcade.app` account whose localpart starts with `guest_`.** Matrix ids never
+   change, and on marcade.app only the provisioner creates accounts (registration is closed;
+   the provisioner reserves the `guest` namespace). No admin call is needed.
+2. **Keeping the account** writes `io.marcade.guest.kept` (state key = user id,
+   `{"kept": true}`) into the provisioner's **kept registry**, a private room
+   `#marcade-guests-kept:marcade.app` where only the Cabinet bot may send state. The module
+   reads that state from the local database and ignores markers from anyone else.
+3. Everything else in this ADR stands.
+
 ## Learnings
 
-- 2026-12-25: Synapse refuses an unknown `user_type`; the type must be listed under
-  `user_types.extra_user_types` (done in `guests-stay-home.yaml`).
+- 2026-12-25: MAS (`authorization_grant.rego`) allows `urn:synapse:admin:*` only for
+  interactive grants (authorization code, device code) of admin users, never for
+  `client_credentials`; `admin_clients` grants only `urn:mas:admin`. Hence the amendment above.
 - 2026-12-25: the join spam-check runs before Synapse attempts a remote join, so a refused
   guest never contacts the remote server. Remote knocks bypass spam checkers entirely.
 - 2026-12-25: PoW in plain JS SHA-256 runs ~3.5 M hashes/s per desktop core (20 bits ≈ 0.3 s);

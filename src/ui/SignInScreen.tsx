@@ -411,7 +411,7 @@ export function SignInScreen(props: SignInScreenProps) {
             </>
           )}
 
-          {error && (
+          {error && method !== "guest" && (
             <pre className="mc-error" data-testid="bindings-error">
               {error}
             </pre>
