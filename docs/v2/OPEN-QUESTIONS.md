@@ -56,4 +56,7 @@ and do we offer a migration of existing installs?
 
 Decentralised-store questions live in [`docs/store/SPEC.md` §10](../store/SPEC.md):
 review authenticity after promotion, peeking app spaces without joining, Desk room per
-publisher vs. per app, who defines audiences, paid content beyond updates, prepaid credit.
+publisher vs. per app, who defines audiences, paid content beyond updates, prepaid credit,
+maintainers of mxc-only apps (S7).
+
+UX sketches of Q1 options A, B and E: [`docs/v2/ux/`](ux/UX-CONCEPTS.md) (`room-page-spaces.svg`).

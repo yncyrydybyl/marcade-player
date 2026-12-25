@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <title>Marcade v2 · App link → sign-in → verify → running app · low-fi strip</title>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#555"/></marker>
+  </defs>
+  <style>
+    text{font-family:sans-serif;font-size:12px;fill:#222}
+    .fr{fill:#fff;stroke:#222;stroke-width:2}
+    .b{fill:#ececec;stroke:#aaa}
+    .b2{fill:#d4d4d4;stroke:#999}
+    .p{fill:#333}
+    .pt{fill:#fff;font-weight:700;font-size:11px}
+    .h{font-size:20px;font-weight:700}
+    .h2{font-size:14px;font-weight:700}
+    .g{font-weight:700}
+    .s{font-size:10.5px;fill:#666}
+    .cap{font-size:11.5px;fill:#333;text-anchor:middle}
+    .a{font-size:11px;fill:#c2410c}
+    .arw{stroke:#555;stroke-width:2;marker-end:url(#ar)}
+    .c{text-anchor:middle}
+    .e{text-anchor:end}
+  </style>
+  <rect x="1" y="1" width="1278" height="798" fill="#fff" stroke="#222" stroke-width="2"/>
+  <text class="h" x="40" y="36">App link → running app</text>
+  <text class="s" x="300" y="36">marcade.app/r/!maths7b:school.example/sorting-socks · target survives sign-in and unlock (ADR 0021.2)</text>
+  <text class="h2" x="40" y="68">Phone · signed out · encrypted room · SSO first (ADR 0023)</text>
+
+  <!-- F1 splash -->
+  <g transform="translate(40,80)">
+    <rect class="fr" x="0" y="0" width="195" height="422" rx="16"/>
+    <rect class="b2" x="65" y="120" width="64" height="64" rx="14"/>
+    <text class="h2 c" x="97" y="212">Sorting Socks</text>
+    <text class="s c" x="97" y="230">in Maths 7b</text>
+    <rect class="b" x="40" y="252" width="115" height="4" rx="2"/>
+    <rect class="p" x="40" y="252" width="40" height="4" rx="2"/>
+  </g>
+  <!-- F2 sign in -->
+  <g transform="translate(290,80)">
+    <rect class="fr" x="0" y="0" width="195" height="422" rx="16"/>
+    <text class="s" x="16" y="30">marcade</text>
+    <rect class="b2" x="81" y="60" width="32" height="32" rx="8"/>
+    <text class="g c" x="97" y="122">To open Sorting Socks,</text>
+    <text class="g c" x="97" y="138">sign in</text>
+    <rect class="p" x="16" y="160" width="163" height="44" rx="10"/>
+    <text class="pt c" x="97" y="178">Sign in with</text>
+    <text class="pt c" x="97" y="194">school.example</text>
+    <text class="s c" x="97" y="232">Scan a QR code instead</text>
+    <text class="s c" x="97" y="252">Other server</text>
+  </g>
+  <!-- F3 SSO -->
+  <g transform="translate(540,80)">
+    <rect class="fr" x="0" y="0" width="195" height="422" rx="16"/>
+    <rect class="b2" x="2" y="2" width="191" height="40" rx="14"/>
+    <text class="g c" x="97" y="27">school.example</text>
+    <text class="s" x="16" y="100">Username</text>
+    <rect class="b" x="16" y="106" width="163" height="30" rx="6"/>
+    <text class="s" x="16" y="160">Password</text>
+    <rect class="b" x="16" y="166" width="163" height="30" rx="6"/>
+    <rect class="p" x="16" y="214" width="163" height="36" rx="10"/>
+    <text class="pt c" x="97" y="237">Continue</text>
+  </g>
+  <!-- F4 unlock -->
+  <g transform="translate(790,80)">
+    <rect class="fr" x="0" y="0" width="195" height="422" rx="16"/>
+    <text class="g c" x="97" y="70">Confirm it's you</text>
+    <text class="s c" x="97" y="90">Maths 7b is encrypted.</text>
+    <rect class="b" x="36" y="112" width="26" height="26" rx="5"/><rect class="b" x="70" y="112" width="26" height="26" rx="5"/>
+    <rect class="b" x="104" y="112" width="26" height="26" rx="5"/><rect class="b" x="138" y="112" width="26" height="26" rx="5"/>
+    <rect class="p" x="16" y="170" width="163" height="44" rx="10"/>
+    <text class="pt c" x="97" y="188">Compare emojis with</text>
+    <text class="pt c" x="97" y="204">another device</text>
+    <rect class="b" x="16" y="226" width="163" height="32" rx="10"/>
+    <text class="c" x="97" y="247">Use recovery key</text>
+    <text class="s c" x="97" y="290">Skip for now</text>
+    <text class="s c" x="97" y="304">(messages stay unreadable)</text>
+  </g>
+  <!-- F5 running -->
+  <g transform="translate(1040,80)">
+    <rect class="fr" x="0" y="0" width="195" height="422" rx="16"/>
+    <rect class="b2" x="2" y="14" width="191" height="30"/>
+    <text x="10" y="34" style="font-size:11px">← <tspan class="g">Sorting Socks</tspan> · Maths 7b</text>
+    <rect class="b" x="2" y="44" width="191" height="300"/>
+    <text class="s c" x="97" y="190">app (display context:</text>
+    <text class="s c" x="97" y="204">fullscreen)</text>
+    <rect x="10" y="352" width="175" height="56" rx="10" fill="#fff" stroke="#555"/>
+    <text class="g" x="20" y="374" style="font-size:11px">Add to home screen?</text>
+    <text class="s" x="20" y="392">Opens just this app</text>
+    <rect class="p" x="140" y="364" width="38" height="24" rx="6"/><text class="pt c" x="159" y="380">Add</text>
+  </g>
+
+  <line class="arw" x1="240" y1="291" x2="284" y2="291"/>
+  <line class="arw" x1="490" y1="291" x2="534" y2="291"/>
+  <line class="arw" x1="740" y1="291" x2="784" y2="291"/>
+  <line class="arw" x1="990" y1="291" x2="1034" y2="291"/>
+
+  <text class="cap" x="137" y="524"><tspan class="g">1 · tap link</tspan></text>
+  <text class="cap" x="137" y="540">splash from catalog snapshot:</text>
+  <text class="cap" x="137" y="556">icon + name at once, no spinner</text>
+  <text class="cap" x="387" y="524"><tspan class="g">2 · SSO first on phone</tspan></text>
+  <text class="cap" x="387" y="540">server taken from the link;</text>
+  <text class="cap" x="387" y="556">names the destination (0023.1–2)</text>
+  <text class="cap" x="637" y="524"><tspan class="g">3 · homeserver sign-in</tspan></text>
+  <text class="cap" x="637" y="540">MAS page; returns to the</text>
+  <text class="cap" x="637" y="556">link target (0021.2)</text>
+  <text class="cap" x="887" y="524"><tspan class="g">4 · only if room encrypted</tspan></text>
+  <text class="cap" x="887" y="540">emoji first, key second;</text>
+  <text class="cap" x="887" y="556">unencrypted → skipped (0023.3–4)</text>
+  <text class="cap" x="1137" y="524"><tspan class="g">5 · app runs</tspan></text>
+  <text class="cap" x="1137" y="540">warm link ≤ 1.5 s (0022.3);</text>
+  <text class="cap" x="1137" y="556">home-screen offer once (0022.2)</text>
+
+  <line x1="40" y1="580" x2="1240" y2="580" stroke="#ccc"/>
+  <text class="h2" x="40" y="606">Desktop · signed out · QR first, keys come with it → no unlock step</text>
+
+  <!-- D1 QR -->
+  <g transform="translate(40,620)">
+    <rect class="fr" x="0" y="0" width="240" height="150" rx="6"/>
+    <text class="s" x="10" y="18">marcade</text>
+    <text class="g" x="12" y="50">Open Sorting Socks</text>
+    <text class="s" x="12" y="68">Scan with Element X</text>
+    <text class="s" x="12" y="82">on your phone</text>
+    <text class="s" x="12" y="130">Sign in with homeserver instead</text>
+    <rect class="b2" x="150" y="34" width="76" height="76"/>
+    <rect class="p" x="156" y="40" width="18" height="18"/><rect class="p" x="202" y="40" width="18" height="18"/>
+    <rect class="p" x="156" y="86" width="18" height="18"/><rect class="p" x="184" y="66" width="10" height="10"/>
+  </g>
+  <!-- D2 check code -->
+  <g transform="translate(340,620)">
+    <rect class="fr" x="0" y="0" width="240" height="150" rx="6"/>
+    <text class="g" x="12" y="40">Confirm on your phone</text>
+    <text class="s" x="12" y="58">Enter this code there:</text>
+    <rect class="b" x="12" y="70" width="70" height="40" rx="6"/>
+    <text class="h c" x="47" y="98">42</text>
+    <text class="s" x="12" y="134">phone grants · secrets transferred</text>
+  </g>
+  <!-- D3 running -->
+  <g transform="translate(640,620)">
+    <rect class="fr" x="0" y="0" width="240" height="150" rx="6"/>
+    <rect class="b" x="2" y="2" width="60" height="146"/>
+    <text class="s" x="8" y="20">Home</text>
+    <rect class="b2" x="8" y="30" width="20" height="20" rx="4"/><rect class="b2" x="34" y="30" width="20" height="20" rx="4"/>
+    <rect class="b2" x="8" y="56" width="20" height="20" rx="4"/>
+    <rect class="b2" x="62" y="2" width="176" height="20"/>
+    <text x="68" y="16" style="font-size:10px">← <tspan class="g">Sorting Socks</tspan> · Maths 7b</text>
+    <rect class="b" x="62" y="22" width="176" height="126"/>
+    <text class="s c" x="150" y="90">app</text>
+  </g>
+  <line class="arw" x1="284" y1="695" x2="334" y2="695"/>
+  <line class="arw" x1="584" y1="695" x2="634" y2="695"/>
+
+  <text class="a" x="920" y="640">QR (MSC4108) carries cross-signing + backup</text>
+  <text class="a" x="920" y="656">secrets: the desktop comes up verified, so the</text>
+  <text class="a" x="920" y="672">unlock step never shows (ADR 0011/0012).</text>
+  <text class="a" x="920" y="698">Home may stay as a left panel (0024.4).</text>
+  <text class="a" x="920" y="724">Not a member? Before step 5: "Join Maths 7b</text>
+  <text class="a" x="920" y="740">to open Sorting Socks" / Request to join (0021.3).</text>
+  <text class="a" x="920" y="766">iOS home-screen icon: own storage, own sign-in;</text>
+  <text class="a" x="920" y="782">the offer says so (0022).</text>
+</svg>

@@ -27,3 +27,17 @@ Status: Accepted (2026-12-25).
 - Home is app-centric, not room-centric: the question "where is my whiteboard?" is
   answered by one tile listing its rooms.
 - Diagram: `docs/v2/app-circles.svg`.
+
+## Amendment (2026-12-25): one identity rule; UI names
+
+Replaces §2. Raised by `docs/v2/ux/UX-CONCEPTS.md` §14.
+
+1. **App identity**, first match wins:
+   - the app space room id, when the installation or its catalog entry names one
+     (ADR 0026);
+   - the catalog's version-independent URL prefix;
+   - origin + path (an *unlisted* App).
+
+   `mxc` and `room` sources (ADR 0032) always carry a space id.
+2. UI strings: **Just me** (Mine), **Shared** (Rooms), **Store**, **All**. The ADR terms
+   stay. *All* is a filter, not a fourth circle.

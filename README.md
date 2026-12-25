@@ -61,6 +61,9 @@ because the Rust SDK ships a native widget driver and native E2EE.
 | [0029](./docs/adr/0029-user-rooms-account-and-desk.md) | Account room (user ↔ store), Desk room (user ↔ publisher) |
 | [0030](./docs/adr/0030-reviews-are-staged.md) | Reviews are staged: private → audience → public |
 | [0031](./docs/adr/0031-specify-the-open-parts-keep-the-shop-local.md) | Standardise what clients share; keep the shop store-specific |
+| [0032](./docs/adr/0032-app-source-and-client-driven-updates.md) | One typed source; updates are driven by the client |
+| [0033](./docs/adr/0033-trust-and-consent-policy.md) | Trust comes from the client; capabilities are declared up front |
+| [0034](./docs/adr/0034-display-context-and-input-apps.md) | Apps are told where they are shown; input apps open from "+" |
 
 ## Milestones
 

@@ -19,5 +19,5 @@ Status: Accepted (2026-12-25). Spec §7.
 
 - Teachers and pupils can review the same app without seeing each other's reviews.
 - A promoted review is authored by the bot; outsiders can't verify the original
-  (open question S3).
+  (SPEC §10 S1; corrected 2026-12-25, was "S3").
 - v2.0 ships direct posts to public `reviews` rooms; staging needs the bot (v2.1).

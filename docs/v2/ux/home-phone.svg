@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844">
+  <title>Marcade v2 · Home (phone) · low-fi</title>
+  <style>
+    text{font-family:sans-serif;font-size:13px;fill:#222}
+    .fr{fill:#fff;stroke:#222;stroke-width:2}
+    .b{fill:#ececec;stroke:#aaa}
+    .b2{fill:#d4d4d4;stroke:#999}
+    .p{fill:#333}
+    .pt{fill:#fff;font-weight:700}
+    .h{font-size:18px;font-weight:700}
+    .h2{font-size:15px;font-weight:700}
+    .g{font-weight:700}
+    .s{font-size:11px;fill:#666}
+    .tn{font-size:11px;font-weight:700;text-anchor:middle}
+    .ts{font-size:10px;fill:#666;text-anchor:middle}
+    .a{font-size:10.5px;fill:#c2410c}
+    .dash{fill:none;stroke:#999;stroke-dasharray:5 4}
+    .c{text-anchor:middle}
+    .e{text-anchor:end}
+  </style>
+  <rect class="fr" x="1" y="1" width="388" height="842" rx="24"/>
+  <text class="s" x="24" y="20">9:41</text>
+
+  <text class="h" x="16" y="54">marcade</text>
+  <circle class="b2" cx="360" cy="48" r="14"/>
+  <rect class="b" x="16" y="70" width="358" height="40" rx="20"/>
+  <text x="40" y="95" fill="#777">Search apps, rooms, store</text>
+
+  <rect class="b" x="16" y="122" width="150" height="28" rx="14"/>
+  <rect class="p" x="16" y="122" width="80" height="28" rx="14"/>
+  <text class="pt c" x="56" y="141">Sections</text>
+  <text class="c" x="131" y="141">All</text>
+
+  <!-- Just me -->
+  <text class="h2" x="16" y="180">Just me</text>
+  <text class="s" x="80" y="180">only you see them</text>
+  <rect class="b" x="16" y="190" width="84" height="88" rx="10"/><rect class="b2" x="42" y="200" width="32" height="32" rx="8"/>
+  <text class="tn" x="58" y="252">PDF signer</text><text class="ts" x="58" y="268">built-in</text>
+  <rect class="b" x="106" y="190" width="84" height="88" rx="10"/><rect class="b2" x="132" y="200" width="32" height="32" rx="8"/>
+  <text class="tn" x="148" y="252">Notes</text><text class="ts" x="148" y="268">account</text>
+  <rect class="b" x="196" y="190" width="84" height="88" rx="10"/><rect class="b2" x="222" y="200" width="32" height="32" rx="8"/>
+  <text class="tn" x="238" y="252">Poll maker</text><text class="ts" x="238" y="268">account</text>
+  <rect class="dash" x="286" y="190" width="84" height="88" rx="10"/>
+  <text class="c" x="328" y="239" fill="#666">+ Add</text>
+
+  <!-- Shared -->
+  <text class="h2" x="16" y="308">Shared</text>
+  <text class="s" x="78" y="308">in rooms and spaces</text>
+  <text class="g" x="16" y="334">▾ Datanauten</text><text class="s e" x="374" y="334">3 apps</text>
+  <rect class="b" x="16" y="344" width="84" height="88" rx="10"/><rect class="b2" x="42" y="354" width="32" height="32" rx="8"/>
+  <text class="tn" x="58" y="406">Whiteboard</text><text class="ts" x="58" y="422">4 places</text>
+  <rect class="b" x="106" y="344" width="84" height="88" rx="10"/><rect class="b2" x="132" y="354" width="32" height="32" rx="8"/>
+  <text class="tn" x="148" y="406">Expenses</text><text class="ts" x="148" y="422">2 rooms</text>
+  <circle class="p" cx="180" cy="354" r="6"/>
+  <rect class="b" x="196" y="344" width="84" height="88" rx="10"/><rect class="b2" x="222" y="354" width="32" height="32" rx="8"/>
+  <text class="tn" x="238" y="406">BarCamp</text><text class="ts" x="238" y="422">space</text>
+
+  <text class="g" x="16" y="460">▾ Class 7b</text><text class="s e" x="374" y="460">2 apps</text>
+  <rect class="b" x="16" y="470" width="84" height="88" rx="10"/><rect class="b2" x="42" y="480" width="32" height="32" rx="8"/>
+  <text class="tn" x="58" y="532">Sorting Socks</text><text class="ts" x="58" y="548">3 rooms</text>
+  <rect class="b" x="106" y="470" width="84" height="88" rx="10"/><rect class="b2" x="132" y="480" width="32" height="32" rx="8"/>
+  <text class="tn" x="148" y="532">Timetable</text><text class="ts" x="148" y="548">space</text>
+  <text class="g" x="16" y="586">▸ Not in a space</text><text class="s e" x="374" y="586">1 app</text>
+
+  <!-- Store -->
+  <text class="h2" x="16" y="620">Store</text>
+  <text class="g e" x="374" y="620">Browse →</text>
+  <rect class="b" x="16" y="630" width="84" height="88" rx="10"/><rect class="b2" x="42" y="640" width="32" height="32" rx="8"/>
+  <text class="tn" x="58" y="692">Kanban</text><text class="ts" x="58" y="708">★ 4.6</text>
+  <rect class="b" x="106" y="630" width="84" height="88" rx="10"/><rect class="b2" x="132" y="640" width="32" height="32" rx="8"/>
+  <text class="tn" x="148" y="692">Quiz</text><text class="ts" x="148" y="708">★ 4.2</text>
+  <rect class="b" x="196" y="630" width="84" height="88" rx="10"/><rect class="b2" x="222" y="640" width="32" height="32" rx="8"/>
+  <text class="tn" x="238" y="692">Map</text><text class="ts" x="238" y="708">new</text>
+  <rect class="b" x="286" y="630" width="84" height="88" rx="10"/><rect class="b2" x="312" y="640" width="32" height="32" rx="8"/>
+  <text class="tn" x="328" y="692">Dice</text><text class="ts" x="328" y="708">★ 4.8</text>
+
+  <!-- Updates -->
+  <text class="h2" x="16" y="748">Updates</text>
+  <rect class="b" x="16" y="758" width="358" height="46" rx="8"/>
+  <text class="g" x="28" y="777">Expenses 2.1.0 · Datanauten</text>
+  <text class="s" x="28" y="794">Fixes currency rounding · 2 h ago</text>
+  <text class="a" x="16" y="822">Dot = update. Long-press a tile → places, install</text>
+  <text class="a" x="16" y="836">elsewhere, remove. No tab bar (ADR 0024.1).</text>
+</svg>

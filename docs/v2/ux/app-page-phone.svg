@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844">
+  <title>Marcade v2 · App page from a store link /a/&lt;appId&gt; (phone) · low-fi</title>
+  <style>
+    text{font-family:sans-serif;font-size:13px;fill:#222}
+    .fr{fill:#fff;stroke:#222;stroke-width:2}
+    .b{fill:#ececec;stroke:#aaa}
+    .b2{fill:#d4d4d4;stroke:#999}
+    .p{fill:#333}
+    .pt{fill:#fff;font-weight:700}
+    .h{font-size:20px;font-weight:700}
+    .h2{font-size:15px;font-weight:700}
+    .g{font-weight:700}
+    .s{font-size:11px;fill:#666}
+    .a{font-size:10.5px;fill:#c2410c}
+    .dash{fill:none;stroke:#999;stroke-dasharray:5 4}
+    .ln{stroke:#ccc}
+    .c{text-anchor:middle}
+    .e{text-anchor:end}
+  </style>
+  <rect class="fr" x="1" y="1" width="388" height="842" rx="24"/>
+  <text class="s" x="24" y="20">9:41</text>
+
+  <!-- bar -->
+  <text class="h2" x="16" y="52">←</text>
+  <text class="g c" x="195" y="52">marcade.store</text>
+  <text class="s e" x="374" y="52">Share</text>
+  <line class="ln" x1="2" y1="66" x2="388" y2="66"/>
+
+  <!-- identity -->
+  <rect class="b2" x="16" y="80" width="72" height="72" rx="16"/>
+  <text class="h" x="104" y="100">Sorting Socks</text>
+  <text x="104" y="120">Datanauten</text>
+  <rect class="b" x="104" y="129" width="246" height="22" rx="11"/>
+  <text class="s" x="114" y="144">✓ Listed by marcade.store · reviewed</text>
+  <text x="16" y="178">★★★★☆ <tspan class="g">4.3</tspan> <tspan class="s">(28 reviews · Teachers)</tspan></text>
+
+  <!-- actions -->
+  <rect class="p" x="16" y="192" width="150" height="44" rx="10"/>
+  <text class="pt c" x="91" y="219">Install</text>
+  <rect class="b" x="174" y="192" width="90" height="44" rx="10"/>
+  <text class="c" x="219" y="219">Try it</text>
+  <rect class="b" x="272" y="192" width="102" height="44" rx="10"/>
+  <text class="c" x="323" y="219" style="font-size:12px">♪ Get updates</text>
+  <text class="s" x="16" y="256">Signed out? Install signs you in and comes back here.</text>
+  <text class="s" x="16" y="271">Installed: "Open" + "in 3 rooms · Just me", Install elsewhere.</text>
+
+  <!-- works as -->
+  <text class="h2" x="16" y="302">Works as</text>
+  <rect class="b" x="96" y="287" width="84" height="22" rx="11"/><text class="s c" x="138" y="302">In a room</text>
+  <rect class="b" x="188" y="287" width="92" height="22" rx="11"/><text class="s c" x="234" y="302">Just for me</text>
+
+  <!-- capabilities -->
+  <text class="h2" x="16" y="338">Will ask to</text>
+  <text x="16" y="360">•  Read messages in the room</text>
+  <text x="16" y="380">•  Post messages as you</text>
+  <text x="16" y="400">•  Save its own data in the room</text>
+  <text class="s" x="16" y="420">Details: 6 capabilities ▸   (declared, see §7)</text>
+
+  <!-- screenshots -->
+  <rect class="b" x="16" y="434" width="110" height="118" rx="8"/>
+  <rect class="b" x="140" y="434" width="110" height="118" rx="8"/>
+  <rect class="b" x="264" y="434" width="110" height="118" rx="8"/>
+  <text class="s c" x="195" y="498">screenshots · summary · description ▸</text>
+
+  <!-- updates -->
+  <text class="h2" x="16" y="584">Updates</text>
+  <text class="s e" x="374" y="584">from the updates room</text>
+  <text x="16" y="606"><tspan class="g">1.4.0</tspan> · 3 days ago — New levels for pupils</text>
+  <text x="16" y="624" fill="#666"><tspan class="g">1.3.2</tspan> · Nov 30 — Bug fixes</text>
+
+  <!-- reviews -->
+  <text class="h2" x="16" y="656">Reviews</text>
+  <text class="g e" x="374" y="656">Write a review</text>
+  <rect class="b" x="16" y="664" width="358" height="48" rx="8"/>
+  <text x="28" y="683">★★★★★ <tspan class="g">@anna</tspan> <tspan class="s">· 1.4.0</tspan></text>
+  <text class="s" x="28" y="701">My class loves it. Hard mode is really hard.</text>
+
+  <!-- plans v2.1 -->
+  <rect class="dash" x="16" y="722" width="358" height="54" rx="8"/>
+  <text class="g" x="28" y="743">Plus · €2/month — extra levels</text>
+  <text class="s" x="28" y="763">v2.1 · active · renews 3 Jan</text>
+  <rect class="b" x="296" y="734" width="66" height="30" rx="8"/><text class="c" x="329" y="754">Manage</text>
+
+  <text class="s" x="16" y="798">Source: matrix: room (updates via room) · 1.4.0 · AGPL</text>
+  <text class="a" x="16" y="818">Native page: paints from catalog.json snapshot, then</text>
+  <text class="a" x="16" y="832">app-space state (reviews, releases, plans) fills in (0026).</text>
+</svg>

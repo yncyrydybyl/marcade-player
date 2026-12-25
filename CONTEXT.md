@@ -94,7 +94,7 @@ An App installed by a state event in a room or space the user is in. Everyone in
 room sees it (WG draft: *Room App*).
 
 **Store**:
-Every App a configured catalog (`apps.json`) offers. `marcade.store` is the default.
+Every App a configured catalog (`catalog.json`, ADR 0018 amendment) offers. `marcade.store` is the default.
 
 **Room Index**:
 Marcade's own in-memory, IndexedDB-snapshotted list of rooms with the metadata the room
@@ -122,7 +122,20 @@ state holds the metadata (`store.marcade.app` → `m.app`).
 **Audience**: a group a publisher addresses separately (e.g. teachers, pupils), with its
 own updates or reviews rooms.
 
-**Subscribe**: join an app space and its updates room. Nothing else.
+**Follow** (was *Subscribe*): read an app space and its updates room without joining;
+recorded only in the user's account data (ADR 0028 amendment).
+_Avoid_: "subscribe" for free updates; keep it for paid plans.
+
+**Source**: where an App's code comes from: `url`, `mxc` or `room` (ADR 0032).
+
+**Update policy**: per installation, `auto` or `approve` (ADR 0032).
+
+**Trust vector**: why the client trusts an App: `config`, `listing`, `room` (ADR 0033).
+
+**Display context**: where an App is shown: `fullscreen`, `sidebar`, `homescreen`,
+`input`, `timeline` (ADR 0034).
+
+**Input app**: an App opened from the "+" menu by the composer; posts and closes (ADR 0034).
 
 **Account room**: private room user ↔ store bot; the user's configuration at that store.
 

@@ -14,7 +14,7 @@ in CI (unit) or against the local ESS cluster (e2e), Chromium + Firefox.
 | V6 | **Links + instant open.** `/a`, `/r`, `/r/<room>/<widget>`; target survives login; single-room boot; PWA per link; device-aware sign-in. | 0021, 0022, 0023 | e2e: cold link → login → app; warm link ≤ 1.5 s; Android home-screen install manual check (Pixel Fold). |
 | V7 | **Hardening + parity.** Reference widgets (expenses, BarCamp, NeoBoard, poll) on v2; consent; probe mode decision; remove `vendor/`. | 0006, 0014 | all v1 e2e specs green on v2. |
 | S1 | **Matrix listing (read).** Directory walk, app spaces, merge with `catalog.json` by space id; Store circle shows both. | 0026, 0027 | e2e: an app only in a test directory space (not in `catalog.json`) appears and installs. |
-| S2 | **Subscribe + review.** Join = subscribe (app space + updates); release notices in Home; post a review to a public `reviews` room. | 0028, 0030 §1, §5 | e2e: subscribe, publisher posts a release, user sees "update"; review shows with rating. |
+| S2 | **Follow + review.** Follow without joining (ADR 0028 amd., 0032); release notices in Home; post a review to a public `reviews` room. | 0028, 0032, 0030 §1, §5 | e2e: follow (no join), publisher posts a release, user sees "update"; review shows with rating. |
 | **R** | **Switch.** `marcade.app` → v2, v1 at `classic.marcade.app` for one release. | 0025 | parity checklist signed off; rollback rehearsed. |
 
 ## Order and parallelism

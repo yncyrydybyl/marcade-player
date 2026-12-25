@@ -20,3 +20,15 @@ Status: Accepted (2026-12-25).
 - The store widget needs a small release adding the intent (fallback when the host
   doesn't answer: today's behaviour).
 - Other stores plug in by publishing the same `apps.json` shape.
+
+## Amendment (2026-12-25): `catalog.json`; the app page is native
+
+Replaces §1 and §4. Raised by `docs/v2/ux/UX-CONCEPTS.md` §14.
+
+1. The catalog index is **`catalog.json`** (ADR 0026, SPEC §4); `apps.json` is read
+   only as a fallback while marcade.store still publishes it.
+2. **The app page is Marcade's own screen**, rendered from the catalog and the app
+   space. It is what `/a/…` links and Store tiles open. The store widget remains for
+   browsing a store's whole catalog, and for in-room use (§3).
+3. The install sheet preselects the target from context: the room of a `/r/` link, else
+   the last used target. After installing, Undo stays available for 10 s.

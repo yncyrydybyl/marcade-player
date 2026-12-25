@@ -31,3 +31,10 @@ cache (`src/tabs/roomsCache.ts`).
 - No SDK patch; widget content in the snapshot is trimmed to
   `{id, url, name, type}`.
 - Snapshot is account data on disk: wiped on logout and user mismatch, as today.
+
+## Learning (2026-12-25)
+
+The WG (clinic 2026-12-22) wants sync limited to rooms matching a filter on room state or
+space, e.g. "only rooms with a whiteboard". That is the sliding-sync shape our index
+fakes client-side today. If it reaches sliding sync, the Room Index can drop
+`sync_extra_state_for_all_rooms`.

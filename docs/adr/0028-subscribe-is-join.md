@@ -18,3 +18,28 @@ Status: Accepted (2026-12-25). Spec §5.
 
 - Any Matrix client can "subscribe" (it's a join); only the paid flow needs the bot.
 - Removed members keep what they already saw; E2EE paid rooms rotate keys on leave.
+
+## Amendment (2026-12-25): following is not membership; paid updates are per customer
+
+Replaces §1 and §2. Source: Widget Clinic 2026-12-22. A shared updates room shows every
+member who uses the app.
+
+1. **Following an app** = reading its app space and public `updates` room **without
+   joining** (`world_readable` + peek, or `/hierarchy` and `/messages` as a guest).
+   Following is recorded only in the user's own account data
+   (`io.marcade.following`). Joining stays possible (to post or talk) but is never
+   needed to get updates.
+2. If the server can't peek (SPEC S2), Marcade polls the public room over the
+   client-server API, or falls back to `catalog.json` releases. It never joins
+   silently.
+3. **Paid updates** go into a **1:1 room between the publisher's bot and each customer**
+   (the Desk room, ADR 0029), not a shared paid room. The seller already knows its
+   customers; customers don't learn about each other. Lapsing ends deliveries; the bot
+   doesn't need to kick anyone.
+4. Updates rooms are therefore unencrypted and public, or 1:1 and encrypted. There is no
+   room in between.
+
+## Learning (2026-12-25)
+
+Peeking is in the spec, but over federation it is barely implemented (WG recollection;
+to verify in S2).

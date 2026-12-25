@@ -1,4 +1,4 @@
-# Matrix app listings — draft 0.1 (Marcade reference implementation)
+# Matrix app listings — draft 0.2 (Marcade reference implementation)
 
 Status: draft, 2026-12-25. Decisions: ADR 0026–0031. Origin: Widgets WG "Discovery &
 Distribution" (Matrix Conference 2026, Malmö), the WG diagram *Matrix Mini-App – Room / Space
@@ -21,7 +21,7 @@ Event types are unstable (`store.marcade.*`); the intended stable name is given 
 |---|---|---|
 | L0 Browse | read `catalog.json` | HTTP only |
 | L1 Discover | walk directory spaces (`/hierarchy`), read app spaces | Matrix session |
-| L2 Subscribe | join app space + `updates` room | join |
+| L2 Follow | read app space + `updates` room without joining (ADR 0028 amd.) | peek or guest read |
 | L3 Review | post a review | membership in a reviews or Desk room |
 | L4 Shop | account, paid rooms, wallet | a store bot (store-specific) |
 
@@ -62,7 +62,10 @@ Stable names: `m.app.directory`, `m.app.listing`, `m.app`, `m.app.audience`, `m.
   "categories": ["games", "education"], "role": "game",
   "type": "web", "technology": "html",           // WG: web|matrix|native · html|wasm|a2ui
   "scope": ["room", "user"],                     // WG: event|room|space|user|client (ADR 0017: user = personal app)
-  "source": { "url": "https://…/sorting-socks/", "version": "1.4.0", "sha256": "…" }, // https:, mxc: or matrix:
+  "source": { "type": "url", "url": "https://…/sorting-socks/", "version": "1.4.0", "sha256": "…" },
+      // type: url | mxc | room (ADR 0032); room → {"type":"room","room":"!…","via":[…]}
+  "capabilities": ["org.matrix.msc2762.receive.state_event:de.datanauten.sorting-socks.*"], // declared (ADR 0033)
+  "contexts": ["fullscreen", "sidebar"],         // where it can be shown (ADR 0034)
   "feed": "matrix:r/sorting-socks-updates:datanauten.de",  // or an RSS URL (WG)
   "publisher": { "name": "Datanauten", "contact": "@socks-bot:datanauten.de" },
   "license": "…", "links": { "source": "…", "issues": "…" }
@@ -77,8 +80,11 @@ space: {room_id, via: [...]}, listing: <curator claims> } ] }`.
 `store.marcade.release` (→ `m.app.release`), state key = version, in each `updates` room,
 and the same object in the release `m.notice`:
 `{version, url, sha256?, changelog, date, audience?}`.
-Subscribe = join (ADR 0028). Paid rooms: the store bot invites on `subscription.status =
-active`, removes on lapse.
+Following = reading without joining; it is recorded only in the follower's account data
+(ADR 0028 amendment: a shared room would show who uses the app). Paid updates go to each
+customer's 1:1 Desk room. The client applies an update by rewriting the installation's
+`source`, under the installation's update policy (`auto` | `approve`, ADR 0032). A widget
+never rewrites its own state event.
 
 ## 6. User rooms (store-specific, L4)
 
@@ -133,6 +139,12 @@ sequenceDiagram
 | 6 | `matrix:` URI for an app (its space) | share links work in every client |
 | 7 | `/hierarchy` returning `m.app` as stripped state | browse a directory without joining every app space |
 | 8 | Widget capabilities: read a public space; reach the user's Account room | stores as widgets |
+| 9 | Typed `source` (`url`/`mxc`/`room`) in MSC4411 content | WG clinic 2026-12-22: room for later sources without deprecating `url` |
+| 10 | Display context action (`fullscreen`/`sidebar`/`homescreen`/`input`/`timeline`) | one widget, many surfaces (ADR 0034) |
+| 11 | Declared capabilities in `m.app` | grant at install, ask only for the rest (ADR 0033) |
+
+WG stance (2026-12-22): distribution stays out of the core widget spec; #1–#8 are a
+separate, later MSC set that only rewrites the widget event.
 
 Not proposed: payments, wallet, plans, review-promotion policy (store-specific, L4).
 
@@ -140,6 +152,7 @@ Not proposed: payments, wallet, plans, review-promotion policy (store-specific, 
 
 S1 How is a review promoted without losing authenticity (signed by the user? MSC3757
 owner-scoped state?). S2 Can a client read `m.app` of a world-readable space without joining
-(peek) on today's Synapse? S3 One Desk room per publisher, or per app? S4 Are audiences
+(peek) on today's Synapse, and over federation? S3 One Desk room per publisher, or per app? S4 Are audiences
 defined by the publisher, the store, or both? S5 Paid content beyond updates (paid app
-builds: `source` only in the paid room?). S6 Legal: prepaid credit (CONCEPT §6).
+builds: `source` only in the paid room?). S6 Legal: prepaid credit (CONCEPT §6). S7 Who maintains an app passed along as an mxc file
+only (the clinic's counterpoint to "90 % can send a file, 1 % can host a URL")?
