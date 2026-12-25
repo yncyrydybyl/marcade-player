@@ -269,7 +269,7 @@ export function mergeCatalog(store: WidgetApp[]): WidgetApp[] {
  * `/apps/<id>/` (marcade.store hosts many apps on one origin) origin plus that
  * path. Null when it isn't an absolute https URL.
  */
-function appBaseOf(url: string): string | null {
+export function appBaseOf(url: string): string | null {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:") return null;

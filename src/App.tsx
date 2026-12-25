@@ -82,6 +82,9 @@ import {
 import { HelpDialog } from "./ui/HelpDialog";
 import { SettingsDialog, applyThemePref, loadThemePref } from "./ui/SettingsDialog";
 import "./App.css";
+import { V2Workspace, linkFor } from "./v2/V2Workspace";
+import { ShareDialog } from "./v2/ui";
+import { parseRoute, routePath, type Route } from "./v2/routes";
 
 // Apply the persisted theme before first paint (module scope, not an effect —
 // avoids a dark→light flash).
@@ -223,7 +226,19 @@ export function readWidgetDeepLink(): WidgetDeepLink | null {
   }
 }
 
-export function App() {
+export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
+  const v2 = variant === "v2";
+  // v2: the path is the route (ADR 0021). Navigation pushes a history entry.
+  const [v2Route, setV2Route] = useState<Route>(() => parseRoute(window.location.pathname));
+  const navigateV2 = useCallback((r: Route) => {
+    const path = routePath(r);
+    if (window.location.pathname !== path) window.history.pushState({ marcadeV2: 1 }, "", path);
+    setV2Route(r);
+  }, []);
+  const [v2Share, setV2Share] = useState<null | { url: string; title: string }>(null);
+  // A restore that hangs (engine download on a slow line, a store held by a frozen
+  // tab) must not leave an eternal spinner: after 15 s offer Retry / Sign in again.
+  const [restoreSlow, setRestoreSlow] = useState(false);
   const [bindings, setBindings] = useState<"loading" | "ready" | "missing">("loading");
   const [error, setError] = useState<string>("");
   // `?tab=` restores the section on reload (the history sync below writes it).
@@ -1069,6 +1084,7 @@ export function App() {
   // `?tab=…`). A view restored by popstate only fixes up its own entry.
   const navFromPop = useRef(false);
   useEffect(() => {
+    if (v2) return;
     try {
       const active = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
       const next = navEntry(tab, active?.key ?? null);
@@ -1091,6 +1107,7 @@ export function App() {
   const viewRef = useRef({ tab, activeWidgetKey, openWidgets });
   viewRef.current = { tab, activeWidgetKey, openWidgets };
   useEffect(() => {
+    if (v2) return;
     const onPop = (e: PopStateEvent) => {
       const s = isNavEntry(e.state) ? e.state : navEntry(tabFromSearch(window.location.search), null);
       const cur = viewRef.current;
@@ -1109,6 +1126,48 @@ export function App() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // v2: Back/Forward re-read the path. A widget path shows that widget when it
+  // is still open; anything else shows the page behind the widget view.
+  useEffect(() => {
+    if (!v2) return;
+    const onPop = () => {
+      const r = parseRoute(window.location.pathname);
+      setV2Route(r);
+      const cur = viewRef.current;
+      const open = r.kind === "widget" ? cur.openWidgets.find((o) => o.widgetId === r.widgetId) : undefined;
+      setActiveWidgetKey(open ? open.key : null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [v2]);
+
+  // v2: the app on screen is its own link, /r/<room>/<widget> (ADR 0021). Leaving
+  // it returns to the page it was opened from (or its room, after a cold link).
+  const v2Before = useRef<string | null>(null);
+  useEffect(() => {
+    if (!v2) return;
+    const active = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
+    const here = window.location.pathname;
+    const hereRoute = parseRoute(here);
+    if (active) {
+      const already = hereRoute.kind === "widget" && hereRoute.widgetId === active.widgetId;
+      if (!already) {
+        v2Before.current = here;
+        const r: Route = { kind: "widget", room: active.roomId, widgetId: active.widgetId };
+        window.history.pushState({ marcadeV2: 1 }, "", routePath(r));
+        setV2Route(r);
+      }
+    } else if (hereRoute.kind === "widget") {
+      const back =
+        v2Before.current && parseRoute(v2Before.current).kind !== "widget"
+          ? v2Before.current
+          : routePath({ kind: "room", room: hereRoute.room });
+      window.history.pushState({ marcadeV2: 1 }, "", back);
+      setV2Route(parseRoute(back));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v2, activeWidgetKey, openWidgets]);
 
   // The core flow: place a widget (given by URL) into a room and render it. The
   // target room comes from the link; when absent we create a fresh room so the
@@ -1212,6 +1271,15 @@ export function App() {
       void handleSubmitCode();
     }
   }, [codeInput, submitCode, codeStatus, handleSubmitCode]);
+
+  useEffect(() => {
+    if (!restoring) {
+      setRestoreSlow(false);
+      return;
+    }
+    const t = setTimeout(() => setRestoreSlow(true), 15_000);
+    return () => clearTimeout(t);
+  }, [restoring]);
 
   const bindingsLabel =
     bindings === "loading" ? "checking…" : bindings === "ready" ? "ready" : "not built yet (Step 1)";
@@ -1320,6 +1388,28 @@ export function App() {
           <div className="mc-signin-body">
             <div className="mc-card mc-login" data-testid="restoring">
               <p className="mc-muted">Restoring your session…</p>
+              {restoreSlow && (
+                <div className="v2-restore-slow" data-testid="restore-slow">
+                  <p className="mc-muted">
+                    This takes longer than usual
+                    {bindings !== "ready" ? " (still loading the Matrix engine)" : tabLockState !== "active" ? " (checking other tabs)" : " (opening your local data)"}
+                    . If Marcade is open in another tab, close it there.
+                  </p>
+                  <button type="button" className="mc-btn mc-btn-primary" onClick={() => window.location.reload()}>
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    className="mc-btn mc-btn-secondary"
+                    onClick={() => {
+                      clearPersistedSession();
+                      window.location.reload();
+                    }}
+                  >
+                    Sign in again
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </main>
@@ -1430,24 +1520,44 @@ export function App() {
           <span className="mc-title mc-title-sm">Marcade</span>
         </div>
 
-        <nav className="mc-tabs" aria-label="Sections">
-          {TABS.map((t) => (
+        {v2 ? (
+          <nav className="mc-tabs" aria-label="Sections">
             <button
-              key={t.id}
               type="button"
-              className={`mc-tabbtn ${tab === t.id && !activeWidgetKey ? "is-active" : ""}`}
-              data-testid={`tab-${t.id}`}
+              className={`mc-tabbtn ${v2Route.kind === "home" && !activeWidgetKey ? "is-active" : ""}`}
+              data-testid="v2-nav-home"
               onClick={() => {
-                // Navigating leaves the widget view but keeps widgets open (tabs).
                 setActiveWidgetKey(null);
-                setError(""); // stale errors must not leak into the next view
-                setTab(t.id);
+                setError("");
+                navigateV2({ kind: "home" });
               }}
             >
-              {t.label}
+              Home
             </button>
-          ))}
-        </nav>
+            <span className="mc-tabbtn" style={{ opacity: 0.6, cursor: "default" }} title="Marcade 2.0 preview">
+              2.0 preview
+            </span>
+          </nav>
+        ) : (
+          <nav className="mc-tabs" aria-label="Sections">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`mc-tabbtn ${tab === t.id && !activeWidgetKey ? "is-active" : ""}`}
+                data-testid={`tab-${t.id}`}
+                onClick={() => {
+                  // Navigating leaves the widget view but keeps widgets open (tabs).
+                  setActiveWidgetKey(null);
+                  setError(""); // stale errors must not leak into the next view
+                  setTab(t.id);
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        )}
 
         <div className="mc-topbar-right">
           <span className={`mc-dot is-${bindings}`} aria-hidden="true" />
@@ -1534,7 +1644,7 @@ export function App() {
               data-testid="widget-close"
               onClick={() => setActiveWidgetKey(null)}
             >
-              ← {TABS.find((t) => t.id === tab)?.label ?? "Rooms"}
+              ← {v2 ? "Back" : (TABS.find((t) => t.id === tab)?.label ?? "Rooms")}
             </button>
             <div className="mc-wtabs" role="tablist" aria-label="Open widgets">
               {openWidgets.map((o) => (
@@ -1569,6 +1679,21 @@ export function App() {
                 </span>
               ))}
             </div>
+            {v2 && activeOpenWidget && (
+              <button
+                type="button"
+                className="mc-btn mc-btn-secondary mc-btn-inline"
+                data-testid="v2-widget-share"
+                onClick={() =>
+                  setV2Share({
+                    url: linkFor({ kind: "widget", room: activeOpenWidget.roomId, widgetId: activeOpenWidget.widgetId }),
+                    title: activeOpenWidget.name,
+                  })
+                }
+              >
+                Share
+              </button>
+            )}
             {activeOpenWidget && (
               <a
                 className="mc-widget-link"
@@ -1626,7 +1751,7 @@ export function App() {
           </button>
         )}
 
-        {client && (
+        {client && !v2 && (
           <div
             className="mc-card"
             data-testid="quick-widget"
@@ -1717,7 +1842,23 @@ export function App() {
         )}
 
 
-        {tab === "rooms" && (
+        {v2 && (
+          <V2Workspace
+            route={v2Route}
+            navigate={(r) => {
+              setError("");
+              navigateV2(r);
+            }}
+            session={sessionInfo}
+            rooms={rooms}
+            roomsLoading={roomsLoading}
+            roomsProgress={roomsProgress}
+            openWidget={openWidget}
+            onAppAdded={handleAppAdded}
+          />
+        )}
+
+        {!v2 && tab === "rooms" && (
           <RoomsTab
             rooms={rooms}
             loading={roomsLoading}
@@ -1730,9 +1871,9 @@ export function App() {
           />
         )}
 
-        {tab === "apps" && <AppsTab session={sessionInfo} rooms={rooms} onAdded={handleAppAdded} />}
+        {!v2 && tab === "apps" && <AppsTab session={sessionInfo} rooms={rooms} onAdded={handleAppAdded} />}
 
-        {tab === "wishes" && <WishesTab />}
+        {!v2 && tab === "wishes" && <WishesTab />}
 
         {error && (
           <pre className="mc-error" data-testid="bindings-error">
@@ -1745,6 +1886,7 @@ export function App() {
       )}
 
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+      {v2Share && <ShareDialog url={v2Share.url} title={v2Share.title} onClose={() => setV2Share(null)} />}
       {settingsOpen && (
         <SettingsDialog
           session={session}

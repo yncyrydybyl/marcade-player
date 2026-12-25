@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <title>Marcade v2 · Install sheet: target chooser + room selector (desktop) · low-fi</title>
+  <style>
+    text{font-family:sans-serif;font-size:13px;fill:#222}
+    .fr{fill:#fff;stroke:#222;stroke-width:2}
+    .b{fill:#ececec;stroke:#aaa}
+    .b2{fill:#d4d4d4;stroke:#999}
+    .p{fill:#333}
+    .pt{fill:#fff;font-weight:700}
+    .h{font-size:20px;font-weight:700}
+    .h2{font-size:15px;font-weight:700}
+    .g{font-weight:700}
+    .s{font-size:11px;fill:#666}
+    .dis{fill:#aaa}
+    .a{font-size:11px;fill:#c2410c}
+    .al{stroke:#c2410c;stroke-dasharray:3 3}
+    .sel{fill:#dde3f0;stroke:#556}
+    .ln{stroke:#ccc}
+    .c{text-anchor:middle}
+    .e{text-anchor:end}
+  </style>
+  <rect class="fr" x="1" y="1" width="1278" height="798"/>
+  <!-- faint Home behind -->
+  <rect x="2" y="2" width="1276" height="54" fill="#f4f4f4"/>
+  <text class="h" x="24" y="36">marcade</text>
+  <rect class="b" x="24" y="120" width="128" height="100" rx="10"/>
+  <rect class="b" x="168" y="120" width="128" height="100" rx="10"/>
+  <rect x="2" y="2" width="1276" height="796" fill="#000" opacity=".18"/>
+
+  <!-- sheet -->
+  <rect x="260" y="56" width="720" height="694" rx="12" fill="#fff" stroke="#333"/>
+  <text class="h" x="288" y="94">Install Sorting Socks</text>
+  <text class="s e" x="952" y="94">Esc ✕</text>
+
+  <!-- target chooser -->
+  <rect class="b" x="288" y="112" width="664" height="36" rx="18"/>
+  <rect class="p" x="509" y="112" width="221" height="36" rx="18"/>
+  <text class="c" x="398" y="135">Just me</text>
+  <text class="pt c" x="620" y="135">A room</text>
+  <text class="c" x="841" y="135">A whole space</text>
+
+  <!-- input with tokens -->
+  <rect x="288" y="162" width="664" height="40" rx="8" fill="#fff" stroke="#333" stroke-width="1.5"/>
+  <rect class="b2" x="298" y="170" width="76" height="24" rx="12"/>
+  <text x="308" y="187">group ×</text>
+  <text x="384" y="187">mat</text>
+  <line x1="409" y1="172" x2="409" y2="194" stroke="#222"/>
+
+  <!-- facet suggestions -->
+  <text class="s" x="288" y="228">Tab ⇥</text>
+  <rect class="b" x="324" y="214" width="40" height="22" rx="11"/><text class="s c" x="344" y="229">dm</text>
+  <rect class="b" x="370" y="214" width="56" height="22" rx="11"/><text class="s c" x="398" y="229">space</text>
+  <rect class="b" x="432" y="214" width="76" height="22" rx="11"/><text class="s c" x="470" y="229">encrypted</text>
+  <rect class="b" x="514" y="214" width="56" height="22" rx="11"/><text class="s c" x="542" y="229">in:…</text>
+  <rect class="b" x="576" y="214" width="62" height="22" rx="11"/><text class="s c" x="607" y="229">has:…</text>
+  <rect class="b" x="644" y="214" width="84" height="22" rx="11"/><text class="s c" x="686" y="229">can:install</text>
+  <rect class="b" x="734" y="214" width="62" height="22" rx="11"/><text class="s c" x="765" y="229">recent</text>
+  <text class="s e" x="952" y="229">● from snapshot · updating</text>
+
+  <!-- list -->
+  <rect x="288" y="248" width="664" height="26" fill="#f2f2f2"/>
+  <text class="g" x="300" y="266">Class 7b</text><text class="s" x="364" y="266">space · 4 matches</text>
+
+  <rect class="sel" x="288" y="274" width="664" height="48"/>
+  <circle class="b2" cx="312" cy="298" r="14"/>
+  <text class="g" x="336" y="294">Maths 7b</text>
+  <text class="s" x="336" y="312">Class 7b · encrypted · 28 members · active 2 min · context room</text>
+  <rect class="b2" x="860" y="290" width="16" height="16" rx="3"/><rect class="b2" x="880" y="290" width="16" height="16" rx="3"/>
+  <text class="s e" x="944" y="302">Enter ↵</text>
+
+  <circle class="b2" cx="312" cy="346" r="14"/>
+  <text class="g" x="336" y="342">Maths homework</text>
+  <text class="s" x="336" y="360">Class 7b · 28 members · active 1 h</text>
+  <rect x="926" y="338" width="16" height="16" rx="3" fill="#fff" stroke="#888"/>
+
+  <circle cx="312" cy="394" r="14" fill="#eee" stroke="#ccc"/>
+  <text class="g dis" x="336" y="390">Maths 7b parents</text>
+  <text class="s dis" x="336" y="408">Class 7b · 31 members</text>
+  <text class="s e" x="944" y="398">needs moderator · Use just for me</text>
+
+  <circle cx="312" cy="442" r="14" fill="#eee" stroke="#ccc"/>
+  <text class="g dis" x="336" y="438">Matheclub</text>
+  <text class="s dis" x="336" y="456">Class 7b · 9 members</text>
+  <text class="s e" x="944" y="446">already has it · Open there</text>
+
+  <rect x="288" y="466" width="664" height="26" fill="#f2f2f2"/>
+  <text class="g" x="300" y="484">Datanauten</text><text class="s" x="388" y="484">space · 2 matches</text>
+  <circle class="b2" cx="312" cy="516" r="14"/>
+  <text class="g" x="336" y="512">Mathematics reading group</text>
+  <text class="s" x="336" y="530">Datanauten · 12 members · active 3 d</text>
+  <circle class="b2" cx="312" cy="564" r="14"/>
+  <text class="g" x="336" y="560">Maths tools dev</text>
+  <text class="s" x="336" y="578">Datanauten · encrypted · 4 members · active 2 w</text>
+  <text class="s c" x="620" y="614">virtualised · 5 000 rooms</text>
+
+  <!-- footer -->
+  <line class="ln" x1="288" y1="636" x2="952" y2="636"/>
+  <text class="g" x="288" y="664">Everyone in Maths 7b will see Sorting Socks.</text>
+  <text class="s" x="288" y="684">Will ask to read and post messages, save data ▸ (granted for you on install)</text>
+  <rect class="p" x="792" y="650" width="160" height="40" rx="10"/>
+  <text class="pt c" x="872" y="675">Add to Maths 7b</text>
+  <text class="s" x="288" y="728">↑↓ move · Enter add · Space select several · Tab facets · Backspace removes token · Esc clears, then closes</text>
+
+  <!-- annotations -->
+  <g>
+    <line class="al" x1="954" y1="130" x2="1000" y2="130"/>
+    <text class="a" x="1004" y="126">Target chooser (ADR 0018.2). Default from</text>
+    <text class="a" x="1004" y="141">context: room link → that room, locked;</text>
+    <text class="a" x="1004" y="156">personal-only app → Just me.</text>
+    <line class="al" x1="954" y1="182" x2="1000" y2="182"/>
+    <text class="a" x="1004" y="186">Facet tokens; chips on phone (0020.2).</text>
+    <line class="al" x1="954" y1="298" x2="1000" y2="298"/>
+    <text class="a" x="1004" y="286">Ranking: exact &gt; prefix &gt; fuzzy;</text>
+    <text class="a" x="1004" y="301">then context room &gt; recent &gt; size.</text>
+    <text class="a" x="1004" y="316">Spaces are group headers (0020.3).</text>
+    <line class="al" x1="954" y1="346" x2="1000" y2="346"/>
+    <text class="a" x="1004" y="350">Space toggles multi-select (proposed).</text>
+    <line class="al" x1="954" y1="398" x2="1000" y2="398"/>
+    <text class="a" x="1004" y="394">Visible but disabled, with reason and</text>
+    <text class="a" x="1004" y="409">the alternative (0020.4).</text>
+    <line class="al" x1="954" y1="446" x2="1000" y2="446"/>
+    <text class="a" x="1004" y="450">Already installed: sinks, says so.</text>
+    <line class="al" x1="954" y1="664" x2="1000" y2="664"/>
+    <text class="a" x="1004" y="660">Consequence line: says who sees it.</text>
+    <text class="a" x="1004" y="675">Button names the target.</text>
+    <text class="a" x="1004" y="770">Budgets (0019): snapshot → rows ≤ 300 ms,</text>
+    <text class="a" x="1004" y="785">keystroke → list ≤ 16 ms, 5 000 rooms.</text>
+    <text class="a" x="20" y="300">Phone: same sheet,</text>
+    <text class="a" x="20" y="315">full height; tokens</text>
+    <text class="a" x="20" y="330">become chips; target</text>
+    <text class="a" x="20" y="345">chooser stays on top.</text>
+  </g>
+</svg>

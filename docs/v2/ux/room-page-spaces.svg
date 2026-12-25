@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <title>Marcade v2 · Room page /r/&lt;room&gt; under Q1 spaces options A, B, E · low-fi</title>
+  <style>
+    text{font-family:sans-serif;font-size:15px;fill:#222}
+    .fr{fill:#fff;stroke:#222;stroke-width:2.5}
+    .b{fill:#ececec;stroke:#aaa}
+    .b2{fill:#d4d4d4;stroke:#999}
+    .p{fill:#333}
+    .pt{fill:#fff;font-weight:700}
+    .h{font-size:22px;font-weight:700}
+    .h2{font-size:17px;font-weight:700}
+    .g{font-weight:700}
+    .s{font-size:13px;fill:#666}
+    .dis{fill:#aaa}
+    .dash{fill:none;stroke:#999;stroke-dasharray:6 4}
+    .tl{font-size:20px;font-weight:700}
+    .lb{font-size:15px;font-weight:700}
+    .cap{font-size:12px;fill:#333}
+    .a{font-size:12px;fill:#c2410c}
+    .c{text-anchor:middle}
+    .e{text-anchor:end}
+  </style>
+  <rect x="1" y="1" width="1278" height="798" fill="#fff" stroke="#222" stroke-width="2"/>
+  <text class="tl" x="40" y="34">Room page /r/&lt;room&gt; · Q1 (what a space install means) is open: the same page under three options</text>
+  <text class="a" x="40" y="54">Also journey 4: a room link lands here; "Add app" opens the Store filtered to this room, target locked.</text>
+  <text class="lb" x="40" y="78">A · Space only</text>
+  <g transform="translate(40,86) scale(0.8)">
+    <rect class="fr" x="0" y="0" width="390" height="844" rx="28"/>
+    <text class="s" x="28" y="22">9:41</text>
+    <text class="h2" x="16" y="60">←</text>
+    <text class="h" x="48" y="60">Maths 7b</text>
+    <text class="s" x="48" y="82">in Class 7b · encrypted · 28 members</text>
+    <line x1="2" y1="98" x2="388" y2="98" stroke="#ccc"/>
+    <text class="h2" x="16" y="130">Apps here</text>
+    <rect class="b2" x="16" y="146" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="163">Sorting Socks</text>
+    <text class="s" x="68" y="182">added by @teacher</text>
+    <rect class="b" x="316" y="150" width="58" height="32" rx="8"/><text class="c" x="345.0" y="171">Open</text>
+    <rect class="b2" x="16" y="202" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="219">Polls</text>
+    <text class="s" x="68" y="238">added by @anna</text>
+    <rect class="b" x="316" y="206" width="58" height="32" rx="8"/><text class="c" x="345.0" y="227">Open</text>
+    <line x1="16" y1="262" x2="374" y2="262" stroke="#ccc"/>
+    <text class="h2" x="16" y="294">From Class 7b</text>
+    <text class="s" x="16" y="316">2 apps live in the space, not in this room</text>
+    <rect class="b" x="16" y="332" width="358" height="48" rx="10"/>
+    <text x="30" y="362">Open Class 7b's apps →</text>
+    <text class="s" x="16" y="420">Children get nothing; members must go</text>
+    <text class="s" x="16" y="438">to the space to find Timetable, BarCamp.</text>
+    <line x1="16" y1="512" x2="374" y2="512" stroke="#ccc"/>
+    <text class="h2" x="16" y="544">Just for me here</text>
+    <text class="s" x="16" y="564">your personal apps, run in this room</text>
+    <rect class="b" x="16" y="578" width="84" height="84" rx="10"/><rect class="b2" x="42" y="590" width="32" height="32" rx="8"/><text class="s c" x="58" y="646">PDF signer</text>
+    <rect class="b" x="110" y="578" width="84" height="84" rx="10"/><rect class="b2" x="136" y="590" width="32" height="32" rx="8"/><text class="s c" x="152" y="646">Notes</text>
+    <rect class="b" x="204" y="578" width="84" height="84" rx="10"/><rect class="b2" x="230" y="590" width="32" height="32" rx="8"/><text class="s c" x="246" y="646">Poll maker</text>
+    <rect class="p" x="16" y="752" width="358" height="52" rx="12"/>
+    <text class="pt c" x="195" y="784">+ Add app to Maths 7b</text>
+    <text class="s c" x="195" y="826">no power level → "Use just for me here" · "Ask a moderator"</text>
+  </g>
+  <text class="lb" x="484" y="78">B · Shown in children, runs in the space</text>
+  <g transform="translate(484,86) scale(0.8)">
+    <rect class="fr" x="0" y="0" width="390" height="844" rx="28"/>
+    <text class="s" x="28" y="22">9:41</text>
+    <text class="h2" x="16" y="60">←</text>
+    <text class="h" x="48" y="60">Maths 7b</text>
+    <text class="s" x="48" y="82">in Class 7b · encrypted · 28 members</text>
+    <line x1="2" y1="98" x2="388" y2="98" stroke="#ccc"/>
+    <text class="h2" x="16" y="130">Apps here</text>
+    <rect class="b2" x="16" y="146" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="163">Sorting Socks</text>
+    <text class="s" x="68" y="182">added by @teacher</text>
+    <rect class="b" x="316" y="150" width="58" height="32" rx="8"/><text class="c" x="345.0" y="171">Open</text>
+    <rect class="b2" x="16" y="202" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="219">Polls</text>
+    <text class="s" x="68" y="238">added by @anna</text>
+    <rect class="b" x="316" y="206" width="58" height="32" rx="8"/><text class="c" x="345.0" y="227">Open</text>
+    <line x1="16" y1="262" x2="374" y2="262" stroke="#ccc"/>
+    <text class="h2" x="16" y="294">From Class 7b</text>
+    <rect class="b2" x="16" y="310" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="327">Timetable</text>
+    <text class="s" x="68" y="346">runs in the space · shared data</text>
+    <rect class="b" x="316" y="314" width="58" height="32" rx="8"/><text class="c" x="345.0" y="335">Open</text>
+    <rect class="b2" x="16" y="366" width="40" height="40" rx="10"/>
+    <text class="g dis" x="68" y="383">BarCamp</text>
+    <text class="s" x="68" y="402">you're not in Class 7b</text>
+    <rect class="b" x="262" y="370" width="112" height="32" rx="8"/><text class="c" x="318.0" y="391">Join space</text>
+    <text class="s" x="16" y="440">Opening runs against the space room,</text>
+    <text class="s" x="16" y="458">not Maths 7b (cross-room, Q5).</text>
+    <line x1="16" y1="512" x2="374" y2="512" stroke="#ccc"/>
+    <text class="h2" x="16" y="544">Just for me here</text>
+    <text class="s" x="16" y="564">your personal apps, run in this room</text>
+    <rect class="b" x="16" y="578" width="84" height="84" rx="10"/><rect class="b2" x="42" y="590" width="32" height="32" rx="8"/><text class="s c" x="58" y="646">PDF signer</text>
+    <rect class="b" x="110" y="578" width="84" height="84" rx="10"/><rect class="b2" x="136" y="590" width="32" height="32" rx="8"/><text class="s c" x="152" y="646">Notes</text>
+    <rect class="b" x="204" y="578" width="84" height="84" rx="10"/><rect class="b2" x="230" y="590" width="32" height="32" rx="8"/><text class="s c" x="246" y="646">Poll maker</text>
+    <rect class="p" x="16" y="752" width="358" height="52" rx="12"/>
+    <text class="pt c" x="195" y="784">+ Add app to Maths 7b</text>
+    <text class="s c" x="195" y="826">no power level → "Use just for me here" · "Ask a moderator"</text>
+  </g>
+  <text class="lb" x="928" y="78">E · Space shelf (leaning: A + E)</text>
+  <g transform="translate(928,86) scale(0.8)">
+    <rect class="fr" x="0" y="0" width="390" height="844" rx="28"/>
+    <text class="s" x="28" y="22">9:41</text>
+    <text class="h2" x="16" y="60">←</text>
+    <text class="h" x="48" y="60">Maths 7b</text>
+    <text class="s" x="48" y="82">in Class 7b · encrypted · 28 members</text>
+    <line x1="2" y1="98" x2="388" y2="98" stroke="#ccc"/>
+    <text class="h2" x="16" y="130">Apps here</text>
+    <rect class="b2" x="16" y="146" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="163">Sorting Socks</text>
+    <text class="s" x="68" y="182">added by @teacher</text>
+    <rect class="b" x="316" y="150" width="58" height="32" rx="8"/><text class="c" x="345.0" y="171">Open</text>
+    <rect class="b2" x="16" y="202" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="219">Polls</text>
+    <text class="s" x="68" y="238">added by @anna</text>
+    <rect class="b" x="316" y="206" width="58" height="32" rx="8"/><text class="c" x="345.0" y="227">Open</text>
+    <line x1="16" y1="262" x2="374" y2="262" stroke="#ccc"/>
+    <text class="h2" x="16" y="294">Suggested by Class 7b</text>
+    <rect class="b2" x="16" y="310" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="327">Timetable</text>
+    <text class="s" x="68" y="346">one tap adds it to Maths 7b</text>
+    <rect class="p" x="307" y="314" width="67" height="32" rx="8"/><text class="pt c" x="340.5" y="335">+ Add</text>
+    <rect class="b2" x="16" y="366" width="40" height="40" rx="10"/>
+    <text class="g" x="68" y="383">BarCamp</text>
+    <text class="s" x="68" y="402">one tap adds it to Maths 7b</text>
+    <rect class="p" x="307" y="370" width="67" height="32" rx="8"/><text class="pt c" x="340.5" y="391">+ Add</text>
+    <text class="s" x="16" y="440">Added → moves up to "Apps here".</text>
+    <text class="s" x="16" y="458">Hide suggestion ▸</text>
+    <line x1="16" y1="512" x2="374" y2="512" stroke="#ccc"/>
+    <text class="h2" x="16" y="544">Just for me here</text>
+    <text class="s" x="16" y="564">your personal apps, run in this room</text>
+    <rect class="b" x="16" y="578" width="84" height="84" rx="10"/><rect class="b2" x="42" y="590" width="32" height="32" rx="8"/><text class="s c" x="58" y="646">PDF signer</text>
+    <rect class="b" x="110" y="578" width="84" height="84" rx="10"/><rect class="b2" x="136" y="590" width="32" height="32" rx="8"/><text class="s c" x="152" y="646">Notes</text>
+    <rect class="b" x="204" y="578" width="84" height="84" rx="10"/><rect class="b2" x="230" y="590" width="32" height="32" rx="8"/><text class="s c" x="246" y="646">Poll maker</text>
+    <rect class="p" x="16" y="752" width="358" height="52" rx="12"/>
+    <text class="pt c" x="195" y="784">+ Add app to Maths 7b</text>
+    <text class="s c" x="195" y="826">no power level → "Use just for me here" · "Ask a moderator"</text>
+  </g>
+  <text class="cap" x="40" y="780">Honest about where data lives; weakest discovery.</text>
+  <text class="cap" x="484" y="780">One shared app per community; needs space membership.</text>
+  <text class="cap" x="928" y="780">Rooms keep control; one click per room; cheap.</text>
+</svg>

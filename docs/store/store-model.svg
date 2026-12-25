@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1080" font-family="Inter, system-ui, sans-serif">
+<title>Marcade decentralised store, model v0.2</title>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#db2777"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+<marker id="aro" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c"/></marker></defs>
+<rect width="1600" height="1080" fill="#ffffff"/>
+<text x="800" y="48" text-anchor="middle" font-size="32" font-weight="800" fill="#0f172a">Decentralised Matrix app store — model v0.2</text>
+<text x="800" y="80" text-anchor="middle" font-size="17" fill="#475569">Publishers own app spaces · curators link them · users follow without joining · the shop runs in private bot rooms. Example: Sorting Socks.</text>
+<rect x="30" y="110" width="380" height="150" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="50" y="142" font-size="19" font-weight="700" fill="#0f172a">catalog.json</text>
+<text x="50" y="164" font-size="14" fill="#475569">static, HTTP only — L0, no sign-in</text>
+<text x="50" y="194" font-size="14" fill="#0f172a">apps[ ] = { app, space: {room_id, via},</text>
+<text x="50" y="214" font-size="14" fill="#0f172a">            listing }</text>
+<text x="50" y="242" font-size="13" fill="#64748b">a render of the directory (CI or bot)</text>
+<rect x="30" y="300" width="380" height="330" rx="14" fill="#eef2f7" stroke="#64748b" stroke-width="1.5"/>
+<text x="50" y="332" font-size="19" font-weight="700" fill="#0f172a">Directory space (curator)</text>
+<text x="50" y="354" font-size="14" fill="#475569">#apps:marcade.store · federated</text>
+<rect x="50" y="372" width="160" height="34" rx="8" fill="#fff" stroke="#cbd5e1"/><text x="64" y="394" font-size="14" fill="#0f172a">Games</text>
+<rect x="50" y="414" width="160" height="34" rx="8" fill="#fff" stroke="#cbd5e1"/><text x="64" y="436" font-size="14" fill="#0f172a">Education</text>
+<rect x="50" y="456" width="160" height="34" rx="8" fill="#fff" stroke="#cbd5e1"/><text x="64" y="478" font-size="14" fill="#0f172a">Office</text>
+<rect x="50" y="498" width="160" height="34" rx="8" fill="#fff" stroke="#cbd5e1"/><text x="64" y="520" font-size="14" fill="#0f172a">…</text>
+<rect x="225" y="372" width="165" height="160" rx="8" fill="#fff7ed" stroke="#fdba74"/>
+<text x="237" y="394" font-size="13" font-weight="700" fill="#9a3412">listing (claims)</text>
+<text x="237" y="414" font-size="12" fill="#7c2d12">key = app space id</text>
+<text x="237" y="436" font-size="12" fill="#7c2d12">trust_level</text>
+<text x="237" y="454" font-size="12" fill="#7c2d12">section, staff pick</text>
+<text x="237" y="472" font-size="12" fill="#7c2d12">plans, price</text>
+<text x="237" y="498" font-size="12" fill="#7c2d12">the curator's word,</text>
+<text x="237" y="514" font-size="12" fill="#7c2d12">never in the app space</text>
+<text x="50" y="568" font-size="14" fill="#0f172a">m.space.child → app spaces</text>
+<text x="50" y="590" font-size="13" fill="#64748b">an app space can sit in many</text>
+<text x="50" y="608" font-size="13" fill="#64748b">directories (multi-parent)</text>
+<rect x="30" y="660" width="380" height="80" rx="14" fill="#eef2f7" stroke="#64748b" stroke-dasharray="6 4"/>
+<text x="50" y="692" font-size="16" font-weight="700" fill="#0f172a">another directory</text>
+<text x="50" y="716" font-size="14" fill="#475569">#schools:city.example — links the same app</text>
+<line x1="220" y1="300" x2="220" y2="262" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+<text x="228" y="288" font-size="12" fill="#334155">rendered to</text>
+<line x1="410" y1="470" x2="466" y2="470" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+<path d="M410 700 C 440 700 440 520 466 520" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+<rect x="470" y="110" width="560" height="640" rx="16" fill="#f0f9ff" stroke="#0ea5e9" stroke-width="2"/>
+<text x="492" y="144" font-size="21" font-weight="800" fill="#0f172a">App space — Sorting Socks (publisher)</text>
+<text x="492" y="168" font-size="14" fill="#475569">#sorting-socks:datanauten.de · its room id is the app's identity</text>
+<rect x="492" y="184" width="516" height="96" rx="10" fill="#ffffff" stroke="#7dd3fc"/>
+<text x="508" y="206" font-size="14" font-weight="700" fill="#0369a1">state of the space</text>
+<text x="508" y="228" font-size="13" fill="#0f172a">store.marcade.app → m.app: id, namespace, name, description, icon,</text>
+<text x="508" y="246" font-size="13" fill="#0f172a">category, role, type, technology, scope, source (https|mxc|matrix), feed</text>
+<text x="508" y="268" font-size="13" fill="#0f172a">store.marcade.audience: teachers (space), pupils (invite)</text>
+<rect x="492" y="300" width="516" height="46" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3"/>
+<text x="506" y="329" font-size="22" font-weight="800" fill="#2563eb">#</text>
+<text x="530" y="320" font-size="15" font-weight="700" fill="#0f172a">App</text>
+<text x="530" y="338" font-size="12.5" fill="#334155">role=app · catalog entry: description, screenshots, try-it</text>
+<rect x="912" y="312" width="82" height="22" rx="11" fill="#e5e7eb"/><text x="953" y="327" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">public</text>
+<rect x="492" y="354" width="516" height="46" rx="9" fill="#fce7f3" stroke="#db2777" stroke-width="1.3"/>
+<text x="506" y="383" font-size="22" font-weight="800" fill="#db2777">#</text>
+<text x="530" y="374" font-size="15" font-weight="700" fill="#0f172a">Updates</text>
+<text x="530" y="392" font-size="12.5" fill="#334155">role=updates · releases, free feed — read without joining</text>
+<rect x="912" y="366" width="82" height="22" rx="11" fill="#e5e7eb"/><text x="953" y="381" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">public</text>
+<rect x="492" y="408" width="516" height="46" rx="9" fill="#fce7f3" stroke="#db2777" stroke-width="1.3"/>
+<text x="506" y="437" font-size="22" font-weight="800" fill="#db2777">#</text>
+<text x="530" y="428" font-size="15" font-weight="700" fill="#0f172a">Updates · Plus</text>
+<text x="530" y="446" font-size="12.5" fill="#334155">paid updates → each customer's 1:1 Desk room (ADR 0028 amd.)</text>
+<rect x="912" y="420" width="82" height="22" rx="11" fill="#fed7aa"/><text x="953" y="435" text-anchor="middle" font-size="12" font-weight="700" fill="#9a3412">paid</text>
+<rect x="492" y="462" width="516" height="46" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.3"/>
+<text x="506" y="491" font-size="22" font-weight="800" fill="#16a34a">#</text>
+<text x="530" y="482" font-size="15" font-weight="700" fill="#0f172a">Reviews</text>
+<text x="530" y="500" font-size="12.5" fill="#334155">role=reviews · public reviews + ratings</text>
+<rect x="912" y="474" width="82" height="22" rx="11" fill="#e5e7eb"/><text x="953" y="489" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">public</text>
+<rect x="492" y="516" width="516" height="46" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.3"/>
+<text x="506" y="545" font-size="22" font-weight="800" fill="#16a34a">#</text>
+<text x="530" y="536" font-size="15" font-weight="700" fill="#0f172a">Reviews · Teachers</text>
+<text x="530" y="554" font-size="12.5" fill="#334155">role=reviews · audience=teachers; only the bot posts</text>
+<rect x="912" y="528" width="82" height="22" rx="11" fill="#dbeafe"/><text x="953" y="543" text-anchor="middle" font-size="12" font-weight="700" fill="#1e40af">restricted</text>
+<rect x="492" y="570" width="516" height="46" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.3"/>
+<text x="506" y="599" font-size="22" font-weight="800" fill="#16a34a">#</text>
+<text x="530" y="590" font-size="15" font-weight="700" fill="#0f172a">Reviews · Pupils</text>
+<text x="530" y="608" font-size="12.5" fill="#334155">role=reviews · audience=pupils; only the bot posts</text>
+<rect x="912" y="582" width="82" height="22" rx="11" fill="#dbeafe"/><text x="953" y="597" text-anchor="middle" font-size="12" font-weight="700" fill="#1e40af">restricted</text>
+<rect x="492" y="624" width="516" height="46" rx="9" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.3"/>
+<text x="506" y="653" font-size="22" font-weight="800" fill="#ca8a04">#</text>
+<text x="530" y="644" font-size="15" font-weight="700" fill="#0f172a">Support</text>
+<text x="530" y="662" font-size="12.5" fill="#334155">role=support · questions, discussion</text>
+<rect x="912" y="636" width="82" height="22" rx="11" fill="#e5e7eb"/><text x="953" y="651" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">public</text>
+<rect x="492" y="678" width="516" height="46" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.3"/>
+<text x="506" y="707" font-size="22" font-weight="800" fill="#7c3aed">#</text>
+<text x="530" y="698" font-size="15" font-weight="700" fill="#0f172a">Content</text>
+<text x="530" y="716" font-size="12.5" fill="#334155">role=content · app-specific / user-generated content</text>
+<rect x="912" y="690" width="82" height="22" rx="11" fill="#e5e7eb"/><text x="953" y="705" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">public</text>
+<rect x="1110" y="110" width="460" height="92" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+<text x="1130" y="142" font-size="19" font-weight="700" fill="#0f172a">User @anna (a teacher)</text>
+<text x="1130" y="166" font-size="14" fill="#475569">in the Marcade Player, or any client that</text>
+<text x="1130" y="186" font-size="14" fill="#475569">implements L1–L3</text>
+<rect x="1110" y="240" width="460" height="250" rx="14" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+<text x="1130" y="270" font-size="18" font-weight="700" fill="#0f172a">My Marcade (private space)</text>
+<text x="1130" y="292" font-size="13" fill="#475569">children mirror favourites + subscriptions</text>
+<rect x="1128" y="306" width="424" height="168" rx="10" fill="#ffffff" stroke="#fdba74"/>
+<text x="1144" y="330" font-size="15" font-weight="700" fill="#9a3412">Account room — user ↔ store bot</text>
+<text x="1144" y="352" font-size="13" fill="#0f172a">user writes: favourites, settings, requests</text>
+<text x="1144" y="372" font-size="13" fill="#0f172a">bot writes: subscription {plan, status, grants: [rooms]},</text>
+<text x="1144" y="390" font-size="13" fill="#0f172a">            wallet, receipts</text>
+<text x="1144" y="414" font-size="13" fill="#0f172a">= the user's configuration at this store:</text>
+<text x="1144" y="432" font-size="13" fill="#0f172a">  which spaces and rooms they may access</text>
+<text x="1144" y="458" font-size="12" fill="#64748b">bot creates it, bot PL 100, user PL 0, no alias</text>
+<rect x="1110" y="530" width="460" height="170" rx="14" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="1130" y="560" font-size="18" font-weight="700" fill="#0f172a">Desk room — user ↔ publisher bot</text>
+<text x="1130" y="584" font-size="13" fill="#0f172a">one per (user, publisher), all its apps</text>
+<text x="1130" y="606" font-size="13" fill="#0f172a">review {app, rating 4, visibility: audience:teachers}</text>
+<text x="1130" y="628" font-size="13" fill="#0f172a">feedback, support — private by default</text>
+<text x="1130" y="654" font-size="13" fill="#0f172a">bot moderates, then promotes:</text>
+<text x="1130" y="674" font-size="13" fill="#0f172a">private · audience · public</text>
+<line x1="1340" y1="202" x2="1340" y2="236" stroke="#334155" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M1110 170 C 1060 170 1060 371 1012 371" fill="none" stroke="#db2777" stroke-width="2" marker-end="url(#arr)"/>
+<text x="1038" y="392" font-size="12" font-weight="700" fill="#db2777">follow</text>
+<path d="M1128 390 C 1070 390 1070 425 1012 425" fill="none" stroke="#ea580c" stroke-width="2" marker-end="url(#aro)"/>
+<text x="1040" y="452" font-size="12" font-weight="700" fill="#ea580c">1:1 delivery</text>
+<path d="M1110 640 C 1060 640 1060 533 1012 533" fill="none" stroke="#16a34a" stroke-width="2" marker-end="url(#arg)"/>
+<path d="M1110 660 C 1050 660 1050 479 1012 479" fill="none" stroke="#16a34a" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arg)"/>
+<text x="1036" y="700" font-size="12" font-weight="700" fill="#16a34a">promote</text>
+<text x="30" y="800" font-size="20" font-weight="800" fill="#0f172a">Levels a client can implement</text>
+<rect x="30" y="820" width="290" height="110" rx="12" fill="#dbeafe" stroke="#1e40af" stroke-width="1.3"/>
+<text x="46" y="850" font-size="17" font-weight="800" fill="#1e40af">L0 Browse</text>
+<text x="46" y="876" font-size="14" fill="#0f172a">read catalog.json</text>
+<text x="46" y="910" font-size="13" font-weight="700" fill="#1e40af">spec (WG doc)</text>
+<rect x="340" y="820" width="290" height="110" rx="12" fill="#dbeafe" stroke="#1e40af" stroke-width="1.3"/>
+<text x="356" y="850" font-size="17" font-weight="800" fill="#1e40af">L1 Discover</text>
+<text x="356" y="876" font-size="14" fill="#0f172a">walk directories, read m.app</text>
+<text x="356" y="910" font-size="13" font-weight="700" fill="#1e40af">MSC candidate</text>
+<rect x="650" y="820" width="290" height="110" rx="12" fill="#dbeafe" stroke="#1e40af" stroke-width="1.3"/>
+<text x="666" y="850" font-size="17" font-weight="800" fill="#1e40af">L2 Follow</text>
+<text x="666" y="876" font-size="14" fill="#0f172a">read app space + updates</text>
+<text x="666" y="910" font-size="13" font-weight="700" fill="#1e40af">MSC candidate</text>
+<rect x="960" y="820" width="290" height="110" rx="12" fill="#dbeafe" stroke="#1e40af" stroke-width="1.3"/>
+<text x="976" y="850" font-size="17" font-weight="800" fill="#1e40af">L3 Review</text>
+<text x="976" y="876" font-size="14" fill="#0f172a">post review mixin</text>
+<text x="976" y="910" font-size="13" font-weight="700" fill="#1e40af">MSC candidate</text>
+<rect x="1270" y="820" width="290" height="110" rx="12" fill="#ffedd5" stroke="#9a3412" stroke-width="1.3"/>
+<text x="1286" y="850" font-size="17" font-weight="800" fill="#9a3412">L4 Shop</text>
+<text x="1286" y="876" font-size="14" fill="#0f172a">account, paid rooms, wallet</text>
+<text x="1286" y="910" font-size="13" font-weight="700" fill="#9a3412">store-specific (bot)</text>
+<text x="30" y="972" font-size="14" fill="#334155">Event types today: store.marcade.* (unstable) → proposed m.app, m.app.room_role, m.app.audience, m.app.release, m.app.review, m.app.directory, m.app.listing.</text>
+<text x="30" y="996" font-size="14" fill="#334155">Also proposed: matrix: URI for an app · /hierarchy returning m.app as stripped state · widget capabilities "read a public space" and "reach my Account room".</text>
+<text x="30" y="1020" font-size="14" fill="#334155">Rooms are found by role (store.marcade.room_role {app, role, audience?, access}), never by name. Based on the WG hackathon diagram (Copenhagen, 2026-10-23).</text>
+<text x="30" y="1056" font-size="12" fill="#94a3b8">Marcade Player docs/store/SPEC.md · ADR 0026–0034 · draft 0.2, 2026-12-25</text>
+</svg>

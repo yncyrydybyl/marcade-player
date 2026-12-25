@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <title>Marcade v2 · Home (desktop) · low-fi</title>
+  <style>
+    text{font-family:sans-serif;font-size:13px;fill:#222}
+    .fr{fill:#fff;stroke:#222;stroke-width:2}
+    .b{fill:#ececec;stroke:#aaa}
+    .b2{fill:#d4d4d4;stroke:#999}
+    .p{fill:#333}
+    .pt{fill:#fff;font-weight:700}
+    .h{font-size:20px;font-weight:700}
+    .h2{font-size:15px;font-weight:700}
+    .g{font-weight:700}
+    .s{font-size:11px;fill:#666}
+    .a{font-size:11px;fill:#c2410c}
+    .dash{fill:none;stroke:#999;stroke-dasharray:5 4}
+    .ln{stroke:#ccc}
+    .c{text-anchor:middle}
+    .e{text-anchor:end}
+  </style>
+  <rect class="fr" x="1" y="1" width="1278" height="798"/>
+
+  <!-- top bar -->
+  <rect x="2" y="2" width="1276" height="54" fill="#f4f4f4"/>
+  <line class="ln" x1="2" y1="56" x2="1278" y2="56"/>
+  <text class="h" x="24" y="36">marcade</text>
+  <rect class="b" x="320" y="12" width="640" height="32" rx="6"/>
+  <text x="336" y="33" fill="#777">Search apps, rooms, store…</text>
+  <text class="s e" x="948" y="33">Ctrl K</text>
+  <circle class="b2" cx="1244" cy="28" r="14"/>
+
+  <!-- filter -->
+  <rect class="b" x="24" y="72" width="180" height="28" rx="14"/>
+  <rect class="p" x="24" y="72" width="92" height="28" rx="14"/>
+  <text class="pt c" x="70" y="91">Sections</text>
+  <text class="c" x="160" y="91">All</text>
+  <text class="s e" x="920" y="91">Group by: space ▾</text>
+
+  <!-- Just me -->
+  <text class="h2" x="24" y="132">Just me</text>
+  <text class="s" x="92" y="132">personal apps · only you see them · open in any room</text>
+  <g>
+    <rect class="b" x="24" y="144" width="128" height="100" rx="10"/><rect class="b2" x="36" y="156" width="36" height="36" rx="8"/>
+    <text class="g" x="36" y="216">PDF signer</text><text class="s" x="36" y="234">built-in</text>
+    <rect class="b" x="168" y="144" width="128" height="100" rx="10"/><rect class="b2" x="180" y="156" width="36" height="36" rx="8"/>
+    <text class="g" x="180" y="216">Notes</text><text class="s" x="180" y="234">account</text>
+    <rect class="b" x="312" y="144" width="128" height="100" rx="10"/><rect class="b2" x="324" y="156" width="36" height="36" rx="8"/>
+    <text class="g" x="324" y="216">Poll maker</text><text class="s" x="324" y="234">account</text>
+    <rect class="dash" x="456" y="144" width="128" height="100" rx="10"/>
+    <text class="c" x="520" y="200" fill="#666">+ Add</text>
+  </g>
+
+  <!-- Shared -->
+  <text class="h2" x="24" y="282">Shared</text>
+  <text class="s" x="86" y="282">in rooms and spaces · everyone there sees them</text>
+  <text class="g" x="24" y="308">▾ Datanauten</text>
+  <text class="s" x="124" y="308">space · 3 apps · 41 rooms</text>
+  <rect class="b" x="24" y="318" width="128" height="100" rx="10"/><rect class="b2" x="36" y="330" width="36" height="36" rx="8"/>
+  <text class="g" x="36" y="390">Whiteboard</text><text class="s" x="36" y="408">in 4 places</text>
+  <text class="g" x="132" y="338">⋯</text>
+  <rect class="b" x="168" y="318" width="128" height="100" rx="10"/><rect class="b2" x="180" y="330" width="36" height="36" rx="8"/>
+  <text class="g" x="180" y="390">Expenses</text><text class="s" x="180" y="408">in 2 rooms</text>
+  <rect class="p" x="232" y="328" width="56" height="18" rx="9"/><text class="pt c" x="260" y="341" style="font-size:10px">Update</text>
+  <rect class="b" x="312" y="318" width="128" height="100" rx="10"/><rect class="b2" x="324" y="330" width="36" height="36" rx="8"/>
+  <text class="g" x="324" y="390">BarCamp</text><text class="s" x="324" y="408">in the space</text>
+
+  <text class="g" x="24" y="448">▾ Class 7b</text>
+  <text class="s" x="100" y="448">space · 2 apps · 6 rooms</text>
+  <rect class="b" x="24" y="458" width="128" height="100" rx="10"/><rect class="b2" x="36" y="470" width="36" height="36" rx="8"/>
+  <text class="g" x="36" y="530">Sorting Socks</text><text class="s" x="36" y="548">in 3 rooms</text>
+  <rect class="b" x="168" y="458" width="128" height="100" rx="10"/><rect class="b2" x="180" y="470" width="36" height="36" rx="8"/>
+  <text class="g" x="180" y="530">Timetable</text><text class="s" x="180" y="548">in the space</text>
+  <text class="g" x="24" y="586">▸ Not in a space</text>
+  <text class="s" x="136" y="586">1 app · 3 rooms</text>
+
+  <!-- Store -->
+  <text class="h2" x="24" y="622">Store</text>
+  <text class="s" x="74" y="622">marcade.store + 2 more stores</text>
+  <text class="g e" x="920" y="622">Browse store →</text>
+  <g>
+    <rect class="b" x="24" y="634" width="128" height="100" rx="10"/><rect class="b2" x="36" y="646" width="36" height="36" rx="8"/>
+    <text class="g" x="36" y="706">Kanban</text><text class="s" x="36" y="724">★ 4.6</text>
+    <rect class="b" x="168" y="634" width="128" height="100" rx="10"/><rect class="b2" x="180" y="646" width="36" height="36" rx="8"/>
+    <text class="g" x="180" y="706">Quiz</text><text class="s" x="180" y="724">★ 4.2</text>
+    <rect class="b" x="312" y="634" width="128" height="100" rx="10"/><rect class="b2" x="324" y="646" width="36" height="36" rx="8"/>
+    <text class="g" x="324" y="706">Map</text><text class="s" x="324" y="724">new</text>
+    <rect class="b" x="456" y="634" width="128" height="100" rx="10"/><rect class="b2" x="468" y="646" width="36" height="36" rx="8"/>
+    <text class="g" x="468" y="706">Dice</text><text class="s" x="468" y="724">★ 4.8</text>
+    <rect class="b" x="600" y="634" width="128" height="100" rx="10"/><rect class="b2" x="612" y="646" width="36" height="36" rx="8"/>
+    <text class="g" x="612" y="706">Sign-up sheet</text><text class="s" x="612" y="724">★ 4.0</text>
+  </g>
+  <text class="a" x="24" y="770">Paints from IndexedDB snapshot (Room Index + catalog index + installations), then updates in place. No spinner.</text>
+  <text class="a" x="24" y="786">One tile per App (dedup by identity, ADR 0016); a tile opens the app, ⋯ / right-click lists its places.</text>
+
+  <!-- tile popover -->
+  <rect x="146" y="346" width="240" height="176" rx="8" fill="#000" opacity=".12"/>
+  <rect x="140" y="340" width="240" height="176" rx="8" fill="#fff" stroke="#555"/>
+  <text class="g" x="156" y="364">Whiteboard · in 4 places</text>
+  <text x="156" y="388"># general</text><text class="s e" x="368" y="388">Datanauten</text>
+  <text x="156" y="410"># design</text><text class="s e" x="368" y="410">Datanauten</text>
+  <text x="156" y="432"># planning</text><text class="s e" x="368" y="432">no space</text>
+  <text x="156" y="454">Just me</text><text class="s e" x="368" y="454">personal</text>
+  <line class="ln" x1="150" y1="466" x2="370" y2="466"/>
+  <text x="156" y="486">Install elsewhere…</text>
+  <text x="156" y="506">Remove from a place…</text>
+
+  <!-- updates column -->
+  <rect x="944" y="72" width="312" height="662" rx="8" fill="#f7f7f7" stroke="#ccc"/>
+  <text class="h2" x="960" y="100">Updates</text>
+  <text class="s e" x="1240" y="100">subscribed apps</text>
+  <rect class="b" x="960" y="114" width="280" height="62" rx="6"/>
+  <text class="g" x="972" y="136">Expenses 2.1.0</text><text class="s" x="972" y="154">Datanauten · 2 h ago</text><text class="s" x="972" y="168">Fixes currency rounding · Update in 2 rooms</text>
+  <rect class="b" x="960" y="184" width="280" height="62" rx="6"/>
+  <text class="g" x="972" y="206">Sorting Socks 1.4.0</text><text class="s" x="972" y="224">Datanauten · yesterday</text><text class="s" x="972" y="238">New levels for pupils</text>
+  <rect class="b" x="960" y="254" width="280" height="62" rx="6"/>
+  <text class="g" x="972" y="276">Timetable added</text><text class="s" x="972" y="294">@teacher · in Class 7b</text><text class="s" x="972" y="308">Open · Remove from my Home</text>
+  <rect x="960" y="324" width="280" height="62" rx="6" class="dash"/>
+  <text class="g" x="972" y="346" fill="#777">Reply on your review</text><text class="s" x="972" y="364">Datanauten, in your Desk room</text><text class="s" x="972" y="378">v2.1</text>
+  <text class="h2" x="960" y="424">Continue</text>
+  <rect class="b" x="960" y="436" width="280" height="56" rx="6"/><rect class="b2" x="970" y="446" width="36" height="36" rx="8"/>
+  <text class="g" x="1016" y="460">Whiteboard</text><text class="s" x="1016" y="478"># design · 10 min ago</text>
+  <rect class="b" x="960" y="500" width="280" height="56" rx="6"/><rect class="b2" x="970" y="510" width="36" height="36" rx="8"/>
+  <text class="g" x="1016" y="524">PDF signer</text><text class="s" x="1016" y="542">in # contracts · yesterday</text>
+  <text class="a" x="960" y="590">Release notices from joined updates</text>
+  <text class="a" x="960" y="606">rooms (ADR 0028.4, milestone S2).</text>
+  <text class="a" x="960" y="628">Phone: this column becomes a</text>
+  <text class="a" x="960" y="644">section at the end of Home.</text>
+</svg>

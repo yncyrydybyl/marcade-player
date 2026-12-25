@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <title>Marcade v2 · Consent prompts: three cases · low-fi</title>
+  <style>
+    text{font-family:sans-serif;font-size:13px;fill:#222}
+    .fr{fill:#fff;stroke:#222;stroke-width:2}
+    .b{fill:#ececec;stroke:#aaa}
+    .b2{fill:#d4d4d4;stroke:#999}
+    .p{fill:#333}
+    .pt{fill:#fff;font-weight:700}
+    .h{font-size:20px;font-weight:700}
+    .h2{font-size:15px;font-weight:700}
+    .g{font-weight:700}
+    .s{font-size:11px;fill:#666}
+    .cap{font-size:12px;fill:#333}
+    .a{font-size:11px;fill:#c2410c}
+    .sheet{fill:#fff;stroke:#555}
+    .c{text-anchor:middle}
+    .e{text-anchor:end}
+  </style>
+  <rect x="1" y="1" width="1278" height="798" fill="#fff" stroke="#222" stroke-width="2"/>
+  <text class="h" x="24" y="36">Consent: declared → granted at install → asked only for the rest</text>
+  <text class="s" x="24" y="56">Phone frames, cropped to 390×640. Grants: room app per (App, room); personal app per App, room named in every line.</text>
+
+  <!-- A: room app, distributed by the room -->
+  <text class="h2" x="24" y="88">A · Room app, first open, trusted distribution</text>
+  <g transform="translate(24,100)">
+    <rect class="fr" x="0" y="0" width="390" height="640" rx="4"/>
+    <rect class="b2" x="2" y="20" width="386" height="34"/>
+    <text x="14" y="42">← <tspan class="g">Sorting Socks</tspan> · Maths 7b</text>
+    <rect class="b" x="2" y="54" width="386" height="584" rx="0"/>
+    <rect x="2" y="54" width="386" height="584" fill="#000" opacity=".25"/>
+    <rect class="sheet" x="2" y="250" width="386" height="388" rx="18"/>
+    <rect class="b2" x="175" y="260" width="40" height="5" rx="2"/>
+    <rect class="b2" x="20" y="282" width="40" height="40" rx="10"/>
+    <text class="h2" x="72" y="300">Sorting Socks</text>
+    <text class="s" x="72" y="317">Datanauten</text>
+    <rect class="b" x="20" y="334" width="350" height="44" rx="8"/>
+    <text class="s" x="30" y="352">Added to Maths 7b by @teacher (moderator)</text>
+    <text class="s" x="30" y="368">✓ Listed by marcade.store · reviewed</text>
+    <text class="g" x="20" y="404">In Maths 7b it will</text>
+    <rect class="b2" x="20" y="416" width="16" height="16" rx="3"/><text x="46" y="429">Read messages</text>
+    <rect class="b2" x="20" y="442" width="16" height="16" rx="3"/><text x="46" y="455">Post messages as you</text>
+    <rect class="b2" x="20" y="468" width="16" height="16" rx="3"/><text x="46" y="481">Save its own data in this room</text>
+    <text class="s" x="20" y="510">Details (6 capabilities) ▸</text>
+    <rect class="p" x="20" y="532" width="350" height="44" rx="10"/>
+    <text class="pt c" x="195" y="559">Allow</text>
+    <text class="c" x="195" y="604">Not now</text>
+  </g>
+
+  <!-- B: personal app -->
+  <text class="h2" x="445" y="88">B · Personal app (Just me), any room</text>
+  <g transform="translate(445,100)">
+    <rect class="fr" x="0" y="0" width="390" height="640" rx="4"/>
+    <rect class="b2" x="2" y="20" width="386" height="34"/>
+    <text x="14" y="42">← <tspan class="g">PDF signer</tspan> · # contracts ▾</text>
+    <rect class="b" x="2" y="54" width="386" height="584"/>
+    <rect x="2" y="54" width="386" height="584" fill="#000" opacity=".25"/>
+    <rect class="sheet" x="2" y="230" width="386" height="408" rx="18"/>
+    <rect class="b2" x="175" y="240" width="40" height="5" rx="2"/>
+    <rect class="b2" x="20" y="262" width="40" height="40" rx="10"/>
+    <text class="h2" x="72" y="280">PDF signer</text>
+    <text class="s" x="72" y="297">Just me · from your account</text>
+    <rect class="b" x="20" y="314" width="350" height="44" rx="8"/>
+    <text class="s" x="30" y="332">Only you see this app. Others in # contracts</text>
+    <text class="s" x="30" y="348">see what it posts (a signed PDF), not the app.</text>
+    <text class="g" x="20" y="384">In # contracts it will</text>
+    <rect class="b2" x="20" y="396" width="16" height="16" rx="3"/><text x="46" y="409">Read files</text>
+    <rect class="b2" x="20" y="422" width="16" height="16" rx="3"/><text x="46" y="435">Post a file as you</text>
+    <rect x="20" y="458" width="16" height="16" rx="3" fill="#333"/><text class="pt" x="23" y="471" style="font-size:11px">✓</text>
+    <text x="46" y="471">Allow in every room I open it in</text>
+    <text class="s" x="46" y="488">Never: change room widgets (ADR 0017.6)</text>
+    <rect class="p" x="20" y="532" width="350" height="44" rx="10"/>
+    <text class="pt c" x="195" y="559">Allow</text>
+    <text class="c" x="195" y="604">Not now</text>
+  </g>
+
+  <!-- C: undeclared runtime request -->
+  <text class="h2" x="866" y="88">C · Undeclared request at runtime</text>
+  <g transform="translate(866,100)">
+    <rect class="fr" x="0" y="0" width="390" height="640" rx="4"/>
+    <rect class="b2" x="2" y="20" width="386" height="34"/>
+    <text x="14" y="42">← <tspan class="g">Sorting Socks</tspan> · Maths 7b</text>
+    <rect x="10" y="62" width="370" height="104" rx="10" fill="#fff" stroke="#555"/>
+    <text class="g" x="22" y="86">Sorting Socks also wants to</text>
+    <text x="22" y="106">talk to your other devices directly</text>
+    <rect class="b" x="22" y="120" width="104" height="32" rx="8"/><text class="c" x="74" y="141">Allow once</text>
+    <rect class="b" x="134" y="120" width="90" height="32" rx="8"/><text class="c" x="179" y="141">Always</text>
+    <rect class="p" x="232" y="120" width="136" height="32" rx="8"/><text class="pt c" x="300" y="141">Deny</text>
+    <rect class="b" x="2" y="174" width="386" height="464"/>
+    <text class="s c" x="195" y="400">app keeps running</text>
+    <text class="a" x="22" y="560">Not in the declared set → not pre-granted.</text>
+    <text class="a" x="22" y="576">Listed apps: auto-deny + log (Settings).</text>
+    <text class="a" x="22" y="592">Unknown apps: this bar for each group,</text>
+    <text class="a" x="22" y="608">Deny on dismiss/timeout.</text>
+  </g>
+
+  <text class="cap" x="24" y="764">One tap: trust from the room (installer's PL)</text>
+  <text class="cap" x="24" y="782">and the store listing; caps ⊆ declared.</text>
+  <text class="cap" x="445" y="764">Grant per App; the room is named in every</text>
+  <text class="cap" x="445" y="782">line; stored in de.datanauten.user_account_widgets.</text>
+  <text class="cap" x="866" y="764">Inline bar, not a modal. First-party apps</text>
+  <text class="cap" x="866" y="782">(config prefix) never see A, B or C.</text>
+</svg>
