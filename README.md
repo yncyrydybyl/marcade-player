@@ -39,7 +39,7 @@ because the Rust SDK ships a native widget driver and native E2EE.
 | [0007](./docs/adr/0007-widget-discovery-and-template-in-ts-layer.md) | Widget discovery + URL templating live in our TS layer |
 | [0008](./docs/adr/0008-qr-login-only-no-recovery-ui-in-m1.md) | QR-code login only; no recovery UI in M1 — *superseded by 0011* |
 | [0009](./docs/adr/0009-clean-room-to-preserve-license-freedom.md) | Clean-room the widget pump to preserve license freedom |
-| [0010](./docs/adr/0010-license-bsl-decaying-to-agpl.md) | License: BSL 1.1, non-production, 4 years, → AGPL-3.0 |
+| [0010](./docs/adr/0010-license-bsl-decaying-to-agpl.md) | License: BSL 1.1, non-production, 2 years (amended from 4), → AGPL-3.0 |
 | [0011](./docs/adr/0011-qr-plus-sso-with-recovery-ui.md) | QR **and** SSO login, with a recovery/verification UI (supersedes 0008) |
 
 ## Milestones
@@ -66,7 +66,7 @@ licensing boundary stays clean (ADR 0005/0009/0010):
 
 ## License
 
-First-party code: **Business Source License 1.1**, decaying to **AGPL-3.0** four
+First-party code: **Business Source License 1.1**, decaying to **AGPL-3.0** two
 years after each release; only non-production use during the fuse. See
 [LICENSE.md](./LICENSE.md) and ADR 0010. The vendored matrix-rust-sdk fork stays
-Apache-2.0. *(Not legal advice; Licensor/contact fields still to be filled.)*
+Apache-2.0. Licensor: Yan Minagawa. *(Not legal advice.)*

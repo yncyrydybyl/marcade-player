@@ -51,3 +51,16 @@ release-by-release on the 4-year timer.
 
 BSL 1.1 · Additional Use Grant = non-production use only · Change Date = release
 date + 4 years · Change License = AGPL-3.0.
+
+## Amendment (2026-12-25): fuse of 2 years; the repository is public
+
+Replaces "Change Date / fuse length: 4 years". The rest stands (BSL 1.1, non-production
+only, change to AGPL-3.0).
+
+1. **Change Date = release date + 2 years.** Openness comes sooner. That matters
+   because Marcade is the reference implementation for a WG draft (ADR 0031), and
+   others should soon be able to run what they read.
+2. **The repository is public**, so its source can be read from day one. BSL already
+   intended that ("source-available"); a private repo was stricter than the licence.
+3. Versions released before this amendment were never public, so they first become
+   available under the new terms. Their Change Date is 2 years from that date.

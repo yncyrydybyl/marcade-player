@@ -7,15 +7,15 @@ License text copyright (c) 2017 MariaDB Corporation Ab, All Rights Reserved.
 
 Parameters
 
-Licensor:             <LICENSOR — TBD: personal vs. Element-owned; must be filled before publishing>
-Licensed Work:        Marcade. The Licensed Work is (c) 2026 <Licensor>.
+Licensor:             Yan Minagawa
+Licensed Work:        Marcade. The Licensed Work is (c) 2026 Yan Minagawa.
 Additional Use Grant: None.
-Change Date:          Four years from the date each version of the Licensed Work
+Change Date:          Two years from the date each version of the Licensed Work
                       is first made publicly available.
 Change License:       GNU Affero General Public License version 3.0 (AGPL-3.0-only)
 
 For information about alternative licensing arrangements for the Licensed Work,
-please contact <CONTACT — TBD>.
+please contact Yan Minagawa via https://github.com/yncyrydybyl.
 
 -----------------------------------------------------------------------------
 
