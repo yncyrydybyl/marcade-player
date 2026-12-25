@@ -41,8 +41,26 @@ because the Rust SDK ships a native widget driver and native E2EE.
 | [0009](./docs/adr/0009-clean-room-to-preserve-license-freedom.md) | Clean-room the widget pump to preserve license freedom |
 | [0010](./docs/adr/0010-license-bsl-decaying-to-agpl.md) | License: BSL 1.1, non-production, 4 years, → AGPL-3.0 |
 | [0011](./docs/adr/0011-qr-plus-sso-with-recovery-ui.md) | QR **and** SSO login, with a recovery/verification UI (supersedes 0008) |
+| [0012](./docs/adr/0012-sign-in-flow.md) | The sign-in flow is the whole page; two ways in, one unlock step |
+| [0013](./docs/adr/0013-spec-driven-development.md) | Spec-driven development: ADR → release plan → code |
+| [0014](./docs/adr/0014-widget-host-on-matrix-widget-sdk.md) | Widget host on toger5's matrix-widget-sdk (supersedes our driver/pump); fork → `matrix-sdk-uniffi-js` |
+| [0015](./docs/adr/0015-widget-state-events-read-both-write-legacy.md) | Read `m.widget` + legacy widget state, write legacy |
+| [0016](./docs/adr/0016-apps-installations-and-three-circles.md) | Apps vs. installations; three circles: Mine, Rooms, Store |
+| [0017](./docs/adr/0017-personal-apps-in-account-data.md) | Personal apps: no room state, run in a room's context (account + built-in) |
+| [0018](./docs/adr/0018-store-via-store-widget-and-install-intent.md) | Store = store widget; installs via `io.marcade.install` |
+| [0019](./docs/adr/0019-room-index-on-room-list-service.md) | Own Room Index fed by the RoomListService |
+| [0020](./docs/adr/0020-one-room-selector.md) | One faceted, keyboard-first room selector |
+| [0021](./docs/adr/0021-links-are-entry-points.md) | Three link shapes are entry points |
+| [0022](./docs/adr/0022-instant-app-from-a-link.md) | An app link opens before the full sync; PWA per link |
+| [0023](./docs/adr/0023-sign-in-and-verify-for-links.md) | Sign-in and verification optimised for links |
+| [0024](./docs/adr/0024-v2-ui-shell.md) | v2 shell: Home with three circles, app full screen |
+| [0025](./docs/adr/0025-v2-ships-beside-v1.md) | v2 built beside v1 on next.marcade.app, switched at parity |
 
 ## Milestones
+
+**v2 (in planning):** see [docs/v2/RELEASE-PLAN.md](./docs/v2/RELEASE-PLAN.md).
+
+v1:
 
 - **M1 = "Stable"** — `expenses-matrix-widget` runs end-to-end in an *encrypted*
   room (read state, send/read a message event, survive reload, Firefox + Chrome).

@@ -70,3 +70,36 @@ order: `expenses-matrix-widget` (message events + read state), Nordeck **BarCamp
 (state-event writes, power levels), Nordeck **NeoBoard** (to-device realtime,
 chunked custom events, authenticated media). They are external Widgets under test —
 not Apps from our library.
+
+## v2 vocabulary (ADR 0016–0018)
+
+**Installation**:
+One widget entry that points at an App: in account data (`m.widgets`), in a room, or in a
+space. One App can have many Installations.
+_Avoid_: "instance" for the state entry (an instance is a running iframe)
+
+**Circles**:
+How the v2 Home groups apps, by distance from the user: **Mine**, **Rooms**, **Store**;
+**All apps** is their union. Diagram: `docs/v2/app-circles.svg`.
+
+**Personal app** (UI: *Mine*):
+An App with no state event in any room: a client extension on the Widget API. It runs
+in the context of one room at a time, reads its data and may post into it; others see
+what it posts, not the app (ADR 0017). Two kinds:
+- **Account app**: stored in account data `m.widgets` (WG draft: *Account App*).
+- **Built-in app**: provided by Marcade's config; the account doesn't know it.
+
+**Room app** (UI: *Rooms*):
+An App installed by a state event in a room or space the user is in. Everyone in that
+room sees it (WG draft: *Room App*).
+
+**Store**:
+Every App a configured catalog (`apps.json`) offers. `marcade.store` is the default.
+
+**Room Index**:
+Marcade's own in-memory, IndexedDB-snapshotted list of rooms with the metadata the room
+selector filters on, fed by the rust-sdk RoomListService (ADR 0019).
+
+**Install intent**:
+The `io.marcade.install` request the store widget sends when it runs outside a room;
+Marcade then asks where to install (ADR 0018).
