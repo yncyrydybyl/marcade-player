@@ -10,7 +10,7 @@ Parameters
 Licensor:             <LICENSOR — TBD: personal vs. Element-owned; must be filled before publishing>
 Licensed Work:        Marcade. The Licensed Work is (c) 2026 <Licensor>.
 Additional Use Grant: None.
-Change Date:          Four years from the date each version of the Licensed Work
+Change Date:          Two years from the date each version of the Licensed Work
                       is first made publicly available.
 Change License:       GNU Affero General Public License version 3.0 (AGPL-3.0-only)
 
