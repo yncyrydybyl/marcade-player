@@ -56,6 +56,11 @@ git -C rust_modules/matrix-rust-sdk apply ../../patches/0008-widget-readevents-l
 git -C rust_modules/matrix-rust-sdk apply ../../patches/0009-surface-user-code-before-protocol-accepted.patch \
   && echo "    ok" || echo "    readevents-limit+turn patch FAILED"
 
+echo "==> 5a10: forward the encrypted flag on to-device messages to widgets (MSC3819);"
+echo "          without it matrix-js-sdk drops decrypted MatrixRTC call keys"
+git -C rust_modules/matrix-rust-sdk apply ../../patches/0010-widget-to-device-encrypted-flag.patch \
+  && echo "    ok" || echo "    to-device-encrypted-flag patch FAILED"
+
 echo "==> 5b: raise recursion_limit on matrix-sdk (nightly rustc hits async layout depth limit)"
 LIBRS=rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/lib.rs
 grep -q 'recursion_limit' "$LIBRS" || sed -i '1i #![recursion_limit = "512"]' "$LIBRS"

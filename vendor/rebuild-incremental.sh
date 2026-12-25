@@ -26,6 +26,9 @@ grep -q "u32::MAX as u64" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/wid
 echo "==> sanity: patch 0009 present in working tree?"
 grep -q "surface the RFC8628" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/authentication/oauth/qrcode/login.rs \
   && echo "    ok (user_code before protocol_accepted)" || { echo "    MISSING — abort"; exit 1; }
+echo "==> sanity: patch 0010 present in working tree?"
+grep -q "Marcade patch 0010" rust_modules/matrix-rust-sdk/crates/matrix-sdk/src/widget/matrix.rs \
+  && echo "    ok (to-device encrypted flag)" || { echo "    MISSING — abort"; exit 1; }
 echo "==> compile (second web build, release)"
 set -e
 yarn ubrn:web:build:release

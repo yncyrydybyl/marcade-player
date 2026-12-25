@@ -1,0 +1,82 @@
+diff --git a/crates/matrix-sdk/src/widget/matrix.rs b/crates/matrix-sdk/src/widget/matrix.rs
+--- a/crates/matrix-sdk/src/widget/matrix.rs
++++ b/crates/matrix-sdk/src/widget/matrix.rs
+@@ -320,44 +320,44 @@
+                     .map(|s| s.is_encrypted())
+                     // Default consider encrypted
+                     .unwrap_or(true);
+-                if room_encrypted {
++                let encrypted = encryption_info.is_some();
++                if room_encrypted && !encrypted {
+                     // The room is encrypted so the to-device traffic should be too.
+-                    if encryption_info.is_none() {
+-                        warn!(
+-                            ?room_id,
+-                            "Received to-device event in clear for a widget in an e2e room, dropping."
+-                        );
+-                        return;
+-                    }
+-
+-                    // There are no per-room specific decryption settings (trust requirements), so we can just send it to the
+-                    // widget.
+-
+-                    // The raw to-device event contains more fields than the widget needs, so we need to clean it up
+-                    // to only type/content/sender.
+-                    #[derive(Deserialize, Serialize)]
+-                    struct CleanEventHelper<'a> {
+-                        #[serde(rename = "type")]
+-                        event_type: String,
+-                        #[serde(borrow)]
+-                        content: &'a RawJsonValue,
+-                        sender: String,
+-                    }
++                    warn!(
++                        ?room_id,
++                        "Received to-device event in clear for a widget in an e2e room, dropping."
++                    );
++                    return;
++                }
+ 
+-                    let _ = serde_json::from_str::<CleanEventHelper<'_>>(raw.json().get())
+-                        .and_then(|clean_event_helper| {
+-                            serde_json::value::to_raw_value(&clean_event_helper)
+-                        })
+-                        .map_err(|err| warn!(?room_id, "Unable to process to-device message for widget: {err}"))
+-                        .map(|box_value | {
+-                            tx.send(Raw::from_json(box_value))
+-                        });
++                // There are no per-room specific decryption settings (trust requirements), so we can just send it to the
++                // widget.
+ 
+-                } else {
+-                    // forward to the widget
+-                    // It is ok to send an encrypted to-device message even if the room is clear.
+-                    let _ = tx.send(raw);
++                // Marcade patch 0010: forward only type/content/sender plus the
++                // `encrypted` flag of the widget API's `send_to_device` action
++                // (MSC3819). Without the flag matrix-js-sdk's embedded client
++                // treats decrypted MatrixRTC call keys as "sent in clear" and
++                // drops them, so no E2EE call media can be decrypted.
++                #[derive(Deserialize, Serialize)]
++                struct CleanEventHelper<'a> {
++                    #[serde(rename = "type")]
++                    event_type: String,
++                    #[serde(borrow)]
++                    content: &'a RawJsonValue,
++                    sender: String,
++                    #[serde(default)]
++                    encrypted: bool,
+                 }
++
++                let _ = serde_json::from_str::<CleanEventHelper<'_>>(raw.json().get())
++                    .and_then(|mut clean_event_helper| {
++                        clean_event_helper.encrypted = encrypted;
++                        serde_json::value::to_raw_value(&clean_event_helper)
++                    })
++                    .map_err(|err| warn!(?room_id, "Unable to process to-device message for widget: {err}"))
++                    .map(|box_value | {
++                        tx.send(Raw::from_json(box_value))
++                    });
+             },
+         );
+ 
