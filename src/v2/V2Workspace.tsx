@@ -21,6 +21,7 @@ import type { DiscoveredWidget } from "../widget/discovery";
 import { allApps, appForUrl, matches, sharedApps, type AppTile, type Place } from "./apps";
 import { routePath, type Route } from "./routes";
 import { AppGlyph, RoomPicker, ShareDialog, storeIconUrl } from "./ui";
+import { createGuestRoom, GUEST_SERVER, guestErrorText } from "./guest/guest";
 import "./v2.css";
 
 export interface V2Props {
@@ -235,6 +236,27 @@ function AppPage({
     );
   }
 
+  // ADR 0035 § 2: a room on marcade.app that guests may join, made by the Cabinet bot.
+  const playWithGuests = async () => {
+    if (!session) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const accessToken = await session.getToken();
+      const roomId = await createGuestRoom(
+        { homeserverUrl: session.baseUrl, userId: session.userId, accessToken },
+        app.name,
+      );
+      await joinVia(session, roomId, [GUEST_SERVER]);
+      const w = await addWidgetToRoom(session, roomId, app);
+      onAppAdded(roomId, w);
+    } catch (e) {
+      setErr(guestErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const install = async (t: { roomId: string } | { newRoom: string }) => {
     if (!session) return;
     setPicking(false);
@@ -272,6 +294,16 @@ function AppPage({
           data-testid="v2-add-to-room"
         >
           {busy ? "Adding…" : "Add to a room"}
+        </button>
+        <button
+          type="button"
+          className="mc-btn mc-btn-secondary mc-btn-inline"
+          disabled={busy || !session}
+          onClick={() => void playWithGuests()}
+          data-testid="v2-play-with-guests"
+          title="A new room anyone with the link can join, even without a Matrix account"
+        >
+          Play with guests
         </button>
         <button type="button" className="mc-btn mc-btn-secondary mc-btn-inline" onClick={() => setSharing(true)}>
           Share

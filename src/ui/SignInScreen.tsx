@@ -15,10 +15,10 @@
  * `qr-login`, `sso-login`, `qr-phase`, `qr-ready`, `qr-image`, `check-code-*`,
  * `user-code`, `homeserver-input`, `homeserver-status`, `bindings-status`).
  */
-import { useId, useState, type KeyboardEvent, type RefObject } from "react";
+import { useId, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { suggestHomeservers } from "./homeservers";
 
-export type SignInMethod = "choose" | "qr" | "sso";
+export type SignInMethod = "choose" | "qr" | "sso" | "guest";
 
 export interface HomeserverField {
   /** What the user typed; "" means the default shown as {@link placeholder}. */
@@ -67,6 +67,9 @@ export interface SignInScreenProps {
   onRestartQr(): void;
   onStartSso(): void;
   onHelp(): void;
+  /** v2 (ADR 0035): offer "Join as guest" first; `guestView` is shown for method "guest". */
+  onChooseGuest?(): void;
+  guestView?: ReactNode;
 }
 
 /** Human labels for the SDK's QR phases (raw phase kept in `data-phase`). */
@@ -215,6 +218,21 @@ export function SignInScreen(props: SignInScreenProps) {
                 </p>
               ) : (
                 <div className="mc-options">
+                  {props.onChooseGuest && (
+                    <button
+                      type="button"
+                      className="mc-option mc-option-guest"
+                      data-testid="guest-login"
+                      onClick={props.onChooseGuest}
+                      disabled={busy}
+                    >
+                      <span className="mc-option-badge">No account needed</span>
+                      <span className="mc-option-title">Join as a guest 🎲</span>
+                      <span className="mc-option-sub">
+                        Pick a fun name and you’re in, in seconds. Works in rooms made for guests.
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="mc-option"
@@ -362,6 +380,8 @@ export function SignInScreen(props: SignInScreenProps) {
               )}
             </>
           )}
+
+          {method === "guest" && props.guestView}
 
           {method === "sso" && (
             <>

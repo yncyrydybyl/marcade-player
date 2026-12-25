@@ -25,6 +25,9 @@ import {
   type QrPhase,
 } from "./matrix/login";
 import { getRoomWhenReady, startSync } from "./matrix/room";
+import { GuestJoin } from "./v2/guest/GuestJoin";
+import { KeepAccountButton } from "./v2/guest/KeepAccount";
+import { guestErrorText, provisionGuest, type GuestPhase } from "./v2/guest/guest";
 import { acquireTabLock, stealTabLock } from "./matrix/tabLock";
 import {
   addWidgetToRoom,
@@ -769,6 +772,33 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
     }
   };
 
+  // Guest sign-in (ADR 0035): a throwaway marcade.app account from the cabinet
+  // provisioner. The device is the account's only one, so there is nothing to
+  // verify against: skip the unlock step for it.
+  const [guestPhase, setGuestPhase] = useState<GuestPhase | null>(null);
+  const loginGuest = async (displayName: string) => {
+    if (loggingIn || tabLockState !== "active") return;
+    setLoggingIn(true);
+    setError("");
+    try {
+      const g = await provisionGuest(displayName, setGuestPhase);
+      clearPersistedSession();
+      await wipeMatrixStores();
+      const c = await restoreFromToken(g);
+      await persistSession(c);
+      markRecoveryDismissed(g.deviceId);
+      setSession(g.userId);
+      setClient(c);
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error("guest login failed:", e);
+      setError(guestErrorText(e));
+    } finally {
+      setGuestPhase(null);
+      setLoggingIn(false);
+    }
+  };
+
   useEffect(() => {
     loadFfi().then(
       () => setBindings("ready"),
@@ -1480,6 +1510,26 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
           }}
           onStartSso={() => void loginSso()}
           onHelp={() => setHelpOpen(true)}
+          onChooseGuest={
+            v2
+              ? () => {
+                  setError("");
+                  setSignInMethod("guest");
+                }
+              : undefined
+          }
+          guestView={
+            <GuestJoin
+              busy={loggingIn}
+              phase={guestPhase}
+              error={error}
+              onJoin={(name) => void loginGuest(name)}
+              onBack={() => {
+                setError("");
+                setSignInMethod("choose");
+              }}
+            />
+          }
         />
         {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       </>
@@ -1537,6 +1587,7 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
             <span className="mc-tabbtn" style={{ opacity: 0.6, cursor: "default" }} title="Marcade 2.0 preview">
               2.0 preview
             </span>
+            <KeepAccountButton userId={session} />
           </nav>
         ) : (
           <nav className="mc-tabs" aria-label="Sections">

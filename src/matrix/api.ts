@@ -546,7 +546,13 @@ export async function joinVia(s: SessionInfo, idOrAlias: string, via: string[]):
   });
   if (res.ok) return ((await res.json()) as { room_id: string }).room_id;
   const body = await res.text();
-  if (res.status === 403) throw new Error(`This room does not let you in: you need an invite, or the room must be public.`);
+  if (res.status === 403) {
+    // ADR 0035: guest accounts only get into rooms made for guests.
+    if (/^@guest_[a-z2-7]+:marcade\.app$/.test(s.userId)) {
+      throw new Error("Guests can only join rooms made for guests. Ask whoever shared the link to use “Play with guests”.");
+    }
+    throw new Error(`This room does not let you in: you need an invite, or the room must be public.`);
+  }
   throw new Error(`Joining failed: ${res.status} ${body}`);
 }
 
