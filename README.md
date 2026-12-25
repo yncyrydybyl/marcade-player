@@ -69,4 +69,4 @@ licensing boundary stays clean (ADR 0005/0009/0010):
 First-party code: **Business Source License 1.1**, decaying to **AGPL-3.0** two
 years after each release; only non-production use during the fuse. See
 [LICENSE.md](./LICENSE.md) and ADR 0010. The vendored matrix-rust-sdk fork stays
-Apache-2.0. *(Not legal advice; Licensor/contact fields still to be filled.)*
+Apache-2.0. Licensor: Yan Minagawa. *(Not legal advice.)*
