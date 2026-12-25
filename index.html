@@ -14,22 +14,70 @@
     <script>
       (function () {
         var shown = false;
+        var seen = [];
+        // ADR 0036: one startup report per page load. Nothing personal: no Matrix id,
+        // no room id, no query/hash, no storage.
+        function report(detail) {
+          try {
+            var f = new FormData();
+            var path = location.pathname.split("/")[1] || "";
+            var timings = [];
+            if (window.performance && performance.getEntriesByType) {
+              var r = performance.getEntriesByType("resource");
+              for (var i = 0; i < r.length; i++) {
+                if (!/\/assets\//.test(r[i].name)) continue;
+                timings.push(r[i].name.split("/").pop() + " " + Math.round(r[i].duration) + "ms " + (r[i].transferSize || 0) + "B");
+              }
+            }
+            f.append("app", "marcade");
+            f.append("version", "%MARCADE_COMMIT%");
+            f.append("label", "startup");
+            f.append("user_agent", navigator.userAgent);
+            f.append("text", "Marcade could not start: " + detail);
+            f.append("detail", detail);
+            f.append("errors", seen.join("\n---\n") || "(none)");
+            f.append("page", location.origin + "/" + path);
+            f.append("screen", screen.width + "x" + screen.height + "@" + (window.devicePixelRatio || 1) + " viewport " + innerWidth + "x" + innerHeight);
+            f.append("webassembly", typeof WebAssembly === "object" ? "yes" : "no");
+            f.append("uptime_ms", String(Math.round(window.performance && performance.now ? performance.now() : 0)));
+            f.append("timings", timings.join("\n") || "(none)");
+            var x = new XMLHttpRequest();
+            x.open("POST", "https://marcade.app/_rageshake/api/submit");
+            x.send(f);
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
         function show(detail) {
           var root = document.getElementById("root");
           if (shown || !root || root.children.length) return;
           shown = true;
+          var sent = report(detail);
           var box = document.createElement("div");
           box.setAttribute("style", "font:16px/1.45 system-ui,sans-serif;color:#e8e8ef;background:#15161c;padding:24px;max-width:36rem;margin:12vh auto;border-radius:14px");
-          box.innerHTML = '<h2 style="margin:0 0 .5rem">Marcade could not start</h2><p>This browser could not run Marcade. On an iPhone or iPad, please update iOS/iPadOS (Settings → General → Software Update) and try again.</p><p style="color:#9a9aa8;font-size:13px;word-break:break-word"></p><button style="margin-top:.5rem;padding:.6rem 1rem;border-radius:9px;border:0;background:#7c6cff;color:#fff;font-weight:600">Try again</button>';
-          box.querySelector("p:last-of-type").textContent = "Details: " + detail + " — " + navigator.userAgent;
+          box.innerHTML = '<h2 style="margin:0 0 .5rem">Marcade could not start</h2><p>This browser could not run Marcade. On an iPhone or iPad, please update iOS/iPadOS (Settings → General → Software Update) and try again.</p><p class="sent"></p><p class="details" style="color:#9a9aa8;font-size:13px;word-break:break-word"></p><button style="margin-top:.5rem;padding:.6rem 1rem;border-radius:9px;border:0;background:#7c6cff;color:#fff;font-weight:600">Try again</button>';
+          box.querySelector(".sent").textContent = sent ? "We sent an error report (no personal data) to the Marcade team." : "";
+          box.querySelector(".details").textContent = "Details: " + detail + " — " + navigator.userAgent;
           box.querySelector("button").onclick = function () { location.reload(); };
           root.appendChild(box);
         }
+        function describe(e) {
+          var m = e && e.message ? e.message : "a script failed to load";
+          if (e && e.target && e.target !== window && (e.target.src || e.target.href)) m += " (" + (e.target.src || e.target.href).split("/").pop() + ")";
+          if (e && e.error && e.error.stack) m += "\n" + String(e.error.stack).slice(0, 2000);
+          return m;
+        }
         window.addEventListener("error", function (e) {
-          show(e && e.message ? e.message : "a script failed to load");
+          var d = describe(e);
+          seen.push(d);
+          show(d);
         }, true);
         window.addEventListener("unhandledrejection", function (e) {
-          show(String(e && e.reason));
+          var r = e && e.reason;
+          var d = String(r) + (r && r.stack ? "\n" + String(r.stack).slice(0, 2000) : "");
+          seen.push(d);
+          show(d);
         });
         setTimeout(function () { show("the app did not start within 20 seconds"); }, 20000);
       })();

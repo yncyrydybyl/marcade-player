@@ -65,6 +65,7 @@ because the Rust SDK ships a native widget driver and native E2EE.
 | [0033](./docs/adr/0033-trust-and-consent-policy.md) | Trust comes from the client; capabilities are declared up front |
 | [0034](./docs/adr/0034-display-context-and-input-apps.md) | Apps are told where they are shown; input apps open from "+" |
 | [0035](./docs/adr/0035-guest-accounts-stay-home.md) | Guest accounts: one tap in, and they stay home |
+| [0036](./docs/adr/0036-startup-failure-reports.md) | Startup failures report themselves (rageshake) |
 
 ## Milestones
 

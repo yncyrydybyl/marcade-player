@@ -150,3 +150,9 @@ _Avoid_: "DM" (it is a bot-created room with fixed power levels, not a DM)
 provisioner. It **stays home**: it can only join rooms created on `marcade.app` and cannot
 invite other servers' users. **Keeping** it (setting a password) lists it in the **kept
 registry** room and lifts the limit. Not Matrix's built-in `kind=guest`.
+
+## Reports (ADR 0036)
+
+**Startup report**: a rageshake report (`app=marcade`, `label=startup`) the startup
+fallback sends once when Marcade could not start: error, user agent, build, timings.
+Nothing personal.
