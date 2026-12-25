@@ -17,6 +17,15 @@ in CI (unit) or against the local ESS cluster (e2e), Chromium + Firefox.
 | S2 | **Follow + review.** Follow without joining (ADR 0028 amd., 0032); release notices in Home; post a review to a public `reviews` room. | 0028, 0032, 0030 §1, §5 | e2e: follow (no join), publisher posts a release, user sees "update"; review shows with rating. |
 | **R** | **Switch.** `marcade.app` → v2, v1 at `classic.marcade.app` for one release. | 0025 | parity checklist signed off; rollback rehearsed. |
 
+## Amendment (2026-12-25): a preview ships before V0
+
+**V1-preview** (done): Home (Just me / Shared / Store, All), the native app page `/a/<id>`,
+the room page `/r/<room>` with "Join" and "Add app", app links `/r/<room>/<widget>` with a
+Share dialog (link + QR), a keyboard room picker, and a 15 s watchdog on "Restoring your
+session…". It runs on the **v1 engine** (our SDK fork, v1 widget driver), because none of
+it depends on the host SDK. V0 still decides the engine swap; V1–V6 then move onto it.
+Tests: unit (`src/v2/*.test.ts`); e2e on the local ESS cluster still to add.
+
 ## Order and parallelism
 
 ```

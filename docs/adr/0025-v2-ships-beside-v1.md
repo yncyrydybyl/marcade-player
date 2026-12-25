@@ -17,3 +17,14 @@ Status: Accepted (2026-12-25).
 ## Consequences
 
 - Rollback is DNS/route only. v1 is removed one release after the switch.
+
+## Amendment (2026-12-25): one bundle, chosen by host name; preview before V0
+
+1. v1 and v2 ship in **one bundle**. `main.tsx` picks v2 on any `next.*` host, or locally
+   with `VITE_MARCADE_V2=1`. The same Deployment serves both; `next.*` is one more Route.
+   That is simpler than a second entry and image, and rollback is still route-only.
+2. v2 starts as a **workspace inside the v1 session shell**: sign-in, unlock,
+   verification, tab lock and the widget view are shared. v2 replaces the tabs with Home,
+   the app page and the room page (`src/v2/`).
+3. Hosts: `next.marcade.app` (once DNS points at the cluster, 49.12.21.123) and
+   `next.marcade.datanauten.de` (served by the `*.datanauten.de` wildcard today).

@@ -497,3 +497,62 @@ export async function addWidgetToRoom(
     data: content.data,
   };
 }
+
+// ---------------------------------------------------------------------------
+// v2 link helpers (ADR 0021): resolve a room id or alias, check membership,
+// join with `via` servers. A room id without a server part (room v12) joins
+// via the alias's servers or the user's own homeserver.
+// ---------------------------------------------------------------------------
+
+export interface ResolvedRoom {
+  roomId: string;
+  /** Servers to join through (`server_name`), best first. */
+  via: string[];
+}
+
+export async function resolveRoom(s: SessionInfo, idOrAlias: string): Promise<ResolvedRoom> {
+  const server = (x: string) => {
+    const i = x.indexOf(":");
+    return i > 0 ? x.slice(i + 1) : "";
+  };
+  if (!idOrAlias.startsWith("#")) {
+    const sv = server(idOrAlias);
+    return { roomId: idOrAlias, via: sv ? [sv] : [] };
+  }
+  const res = await csFetch(s, `/directory/room/${encodeURIComponent(idOrAlias)}`);
+  if (!res.ok) throw new Error(`Room ${idOrAlias} was not found (${res.status}).`);
+  const body = (await res.json()) as { room_id: string; servers?: string[] };
+  const via = [server(idOrAlias), ...(body.servers ?? [])].filter((v, i, a) => v && a.indexOf(v) === i);
+  return { roomId: body.room_id, via: via.slice(0, 3) };
+}
+
+/** The user's membership in a room ("join", "invite", "leave", …), or null if unknown/none. */
+export async function myMembership(s: SessionInfo, roomId: string): Promise<string | null> {
+  const res = await csFetch(
+    s,
+    `/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(s.userId)}`,
+  );
+  if (!res.ok) return null;
+  const c = (await res.json()) as { membership?: string };
+  return c.membership ?? null;
+}
+
+/** Join through `via` servers; returns the joined room id. */
+export async function joinVia(s: SessionInfo, idOrAlias: string, via: string[]): Promise<string> {
+  const q = via.map((v) => `server_name=${encodeURIComponent(v)}`).join("&");
+  const res = await csFetch(s, `/join/${encodeURIComponent(idOrAlias)}${q ? `?${q}` : ""}`, {
+    method: "POST",
+    body: "{}",
+  });
+  if (res.ok) return ((await res.json()) as { room_id: string }).room_id;
+  const body = await res.text();
+  if (res.status === 403) throw new Error(`This room does not let you in: you need an invite, or the room must be public.`);
+  throw new Error(`Joining failed: ${res.status} ${body}`);
+}
+
+/** Room name (for a page header), falling back to the id. */
+export async function roomName(s: SessionInfo, roomId: string): Promise<string> {
+  const res = await csFetch(s, `/rooms/${encodeURIComponent(roomId)}/state/m.room.name/`);
+  if (!res.ok) return roomId;
+  return ((await res.json()) as { name?: string }).name || roomId;
+}
