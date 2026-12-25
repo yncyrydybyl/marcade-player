@@ -64,3 +64,16 @@
   .v2-tile { min-height: 112px; padding: 0.75rem; }
   .v2-app-name { font-size: 1.25rem; }
 }
+
+/* Guests (ADR 0035) */
+.v2-guest { display: flex; flex-direction: column; gap: 0.75rem; }
+.v2-guest-avatar { font-size: 3.5rem; line-height: 1; text-align: center; margin: 0.25rem 0; animation: v2-pop 0.25s ease-out; }
+.v2-guest-name { display: flex; gap: 0.5rem; align-items: center; }
+.v2-guest-name .mc-input { flex: 1; min-width: 0; width: auto; font-size: 1.1rem; }
+.v2-dice { font-size: 1.6rem; background: none; border: 1px solid var(--line, #2a2f3a); border-radius: 0.6rem; padding: 0.2rem 0.5rem; cursor: pointer; transition: transform 0.2s; }
+.v2-dice:hover:not(:disabled) { transform: rotate(-20deg) scale(1.1); }
+.v2-dice:active:not(:disabled) { transform: rotate(180deg); }
+.v2-guest-go { width: 100%; font-size: 1.05rem; padding: 0.8rem; }
+.mc-option-guest { border-color: var(--accent); }
+.v2-keep { color: var(--accent); margin-left: auto; }
+@keyframes v2-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
