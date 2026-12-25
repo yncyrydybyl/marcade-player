@@ -1,0 +1,86 @@
+# Startup failure reports (ADR 0036): matrix-org/rageshake in namespace marcade.
+# Apply: oc apply -n marcade -f deploy/rageshake/rageshake.yaml
+# Only POST /api/submit is routed (marcade.app/_rageshake/api/submit); the listing is
+# read through oc port-forward (README.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rageshake
+  labels: { app: rageshake }
+data:
+  rageshake.yaml: |
+    api_prefix: http://localhost:9110/api
+    allowed_app_names: [marcade]
+    rejection_conditions:
+      - usertext: "(\\w{4}\\s){11}\\w{4}"
+        reason: "it matches a recovery key and recovery keys are private"
+        errorcode: "REJECTED_UNEXPECTED_RECOVERY_KEY"
+    max_log_lines: 20000
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rageshake-bugs
+  labels: { app: rageshake }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rageshake
+  labels: { app: rageshake }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: rageshake } }
+  template:
+    metadata:
+      labels: { app: rageshake }
+    spec:
+      containers:
+        - name: rageshake
+          image: ghcr.io/matrix-org/rageshake:latest
+          args: ["-config", "/config/rageshake.yaml", "-listen", ":9110"]
+          # rageshake writes to ./bugs: run it in the volume.
+          workingDir: /data
+          ports: [{ name: http, containerPort: 9110 }]
+          readinessProbe: { httpGet: { path: /health, port: http } }
+          livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 30 }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: config
+          configMap: { name: rageshake }
+        - name: data
+          persistentVolumeClaim: { claimName: rageshake-bugs }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rageshake
+  labels: { app: rageshake }
+spec:
+  selector: { app: rageshake }
+  ports: [{ name: http, port: 9110, targetPort: http }]
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: rageshake-submit
+  labels: { app: rageshake }
+  annotations:
+    cert-manager.io/issuer-kind: ClusterIssuer
+    cert-manager.io/issuer-name: letsencrypt
+    haproxy.router.openshift.io/rewrite-target: /api/submit
+spec:
+  host: marcade.app
+  path: /_rageshake/api/submit
+  to: { kind: Service, name: rageshake }
+  port: { targetPort: http }
+  tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }

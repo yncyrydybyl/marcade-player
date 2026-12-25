@@ -23,6 +23,10 @@ const BUILD = {
 const versionJson = (): Plugin => ({
   name: "marcade-version-json",
   apply: "build",
+  // The startup fallback in index.html reports the build it belongs to (ADR 0036).
+  transformIndexHtml(html) {
+    return html.replace(/%MARCADE_COMMIT%/g, BUILD.commit);
+  },
   generateBundle() {
     this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify(BUILD, null, 2) + "\n" });
   },
