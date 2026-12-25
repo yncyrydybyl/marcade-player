@@ -51,3 +51,9 @@ space; or accept the limitation for v2.
 
 ADR 0015 writes the legacy event until Element reads `m.widget`. Who watches for that,
 and do we offer a migration of existing installs?
+
+## Store (S1–S6)
+
+Decentralised-store questions live in [`docs/store/SPEC.md` §10](../store/SPEC.md):
+review authenticity after promotion, peeking app spaces without joining, Desk room per
+publisher vs. per app, who defines audiences, paid content beyond updates, prepaid credit.

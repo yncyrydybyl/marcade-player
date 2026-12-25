@@ -13,6 +13,8 @@ in CI (unit) or against the local ESS cluster (e2e), Chromium + Firefox.
 | V5 | **Install everywhere.** Store widget `io.marcade.install` (store-widget release), install sheet → Mine / room / space; read both widget formats, write legacy. | 0015, 0017, 0018 | e2e: install from store into Mine, a room and a space; Element Web sees the room install. |
 | V6 | **Links + instant open.** `/a`, `/r`, `/r/<room>/<widget>`; target survives login; single-room boot; PWA per link; device-aware sign-in. | 0021, 0022, 0023 | e2e: cold link → login → app; warm link ≤ 1.5 s; Android home-screen install manual check (Pixel Fold). |
 | V7 | **Hardening + parity.** Reference widgets (expenses, BarCamp, NeoBoard, poll) on v2; consent; probe mode decision; remove `vendor/`. | 0006, 0014 | all v1 e2e specs green on v2. |
+| S1 | **Matrix listing (read).** Directory walk, app spaces, merge with `catalog.json` by space id; Store circle shows both. | 0026, 0027 | e2e: an app only in a test directory space (not in `catalog.json`) appears and installs. |
+| S2 | **Subscribe + review.** Join = subscribe (app space + updates); release notices in Home; post a review to a public `reviews` room. | 0028, 0030 §1, §5 | e2e: subscribe, publisher posts a release, user sees "update"; review shows with rating. |
 | **R** | **Switch.** `marcade.app` → v2, v1 at `classic.marcade.app` for one release. | 0025 | parity checklist signed off; rollback rehearsed. |
 
 ## Order and parallelism
@@ -20,10 +22,22 @@ in CI (unit) or against the local ESS cluster (e2e), Chromium + Firefox.
 ```
 V0 ─► V1 ─┬─► V2 ─► V3 ─┐
           │             ├─► V5 ─► V6 ─► V7 ─► R
-          └─► V4 ───────┘
+          └─► V4 ─┬─────┘
+                  └─► S1 ─► S2 ─────────────┘
 ```
 V0 is the go/no-go: if the host SDK can't carry encrypted traffic in WASM, ADR 0014 is
 amended before anything else is built on it. Store-widget change (V5) can start any time.
+
+## v2.1 — the shop (store bot), after the switch
+
+Account room and *My Marcade* space, Desk rooms, staged reviews and audience rooms,
+paid updates rooms (invite/kick from subscriptions). ADR 0029, 0030 §2–4, 0028 §2.
+Kept out of 2.0 on purpose: it needs a bot and a ledger; 2.0 stays client-only.
+
+## Spec work (runs alongside)
+
+`docs/store/SPEC.md` to the Widgets WG as the Discovery & Distribution strawman; MSC
+drafts in the order of SPEC §9 (1 → 3 → 7 first: they unblock other clients).
 
 ## Upstream work (runs alongside)
 

@@ -55,10 +55,17 @@ because the Rust SDK ships a native widget driver and native E2EE.
 | [0023](./docs/adr/0023-sign-in-and-verify-for-links.md) | Sign-in and verification optimised for links |
 | [0024](./docs/adr/0024-v2-ui-shell.md) | v2 shell: Home with three circles, app full screen |
 | [0025](./docs/adr/0025-v2-ships-beside-v1.md) | v2 built beside v1 on next.marcade.app, switched at parity |
+| [0026](./docs/adr/0026-two-catalog-sources-one-model.md) | Two catalog sources (static JSON, Matrix app spaces), one model |
+| [0027](./docs/adr/0027-app-space-rooms-by-role.md) | An app is a space; rooms found by role, audience, access |
+| [0028](./docs/adr/0028-subscribe-is-join.md) | Subscribing is joining; paid rooms managed by a bot |
+| [0029](./docs/adr/0029-user-rooms-account-and-desk.md) | Account room (user ↔ store), Desk room (user ↔ publisher) |
+| [0030](./docs/adr/0030-reviews-are-staged.md) | Reviews are staged: private → audience → public |
+| [0031](./docs/adr/0031-specify-the-open-parts-keep-the-shop-local.md) | Standardise what clients share; keep the shop store-specific |
 
 ## Milestones
 
 **v2 (in planning):** see [docs/v2/RELEASE-PLAN.md](./docs/v2/RELEASE-PLAN.md).
+Decentralised store: [docs/store/SPEC.md](./docs/store/SPEC.md) (diagram: `docs/store/store-model.svg`).
 
 v1:
 

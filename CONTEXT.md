@@ -103,3 +103,30 @@ selector filters on, fed by the rust-sdk RoomListService (ADR 0019).
 **Install intent**:
 The `io.marcade.install` request the store widget sends when it runs outside a room;
 Marcade then asks where to install (ADR 0018).
+
+## Decentralised store vocabulary (ADR 0026–0031, `docs/store/SPEC.md`)
+
+**Publisher**: owns an app's space and rooms (and usually a publisher bot).
+
+**Curator** (store): owns directory spaces and makes claims about apps (trust level,
+section, plans) as listings; runs the store bot. marcade.store is one curator among many.
+
+**Directory space**: a curator's space that links app spaces (and sub-directories).
+
+**App space**: the publisher's space for one app; its room id is the app's identity, its
+state holds the metadata (`store.marcade.app` → `m.app`).
+
+**Room role**: what a room in an app space is for (`app`, `updates`, `reviews`, `support`,
+`content`), with an optional audience and an access mode (public, restricted, paid).
+
+**Audience**: a group a publisher addresses separately (e.g. teachers, pupils), with its
+own updates or reviews rooms.
+
+**Subscribe**: join an app space and its updates room. Nothing else.
+
+**Account room**: private room user ↔ store bot; the user's configuration at that store.
+
+**Desk room**: private room user ↔ publisher bot; private reviews, feedback, support.
+_Avoid_: "DM" (it is a bot-created room with fixed power levels, not a DM)
+
+**Catalog JSON**: a store's static `catalog.json`, a render of its directory.
