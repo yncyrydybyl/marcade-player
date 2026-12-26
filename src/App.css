@@ -1,3 +1,8 @@
+/* Cache generation: bump when a bad copy of this file may sit in browser caches
+   (assets are immutable for a year). 2: the double-compressed CSS of 2026-12-26
+   that iOS could not decode (ADR 0036). */
+:root { --mc-css-generation: 2; }
+
 /* Marcade — calm, self-contained styling (system fonts only, no external assets). */
 
 :root {
