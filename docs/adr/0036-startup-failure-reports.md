@@ -40,7 +40,25 @@ Marcade fine on Linux, so the cause is device-specific and we cannot reproduce i
 - Only startup failures are reported; errors after the app has rendered are not.
 - No retention job yet (rageshake ships `scripts/cleanup.py`).
 
+## Amendment (2026-12-26): failures to open an app report themselves too
+
+A guest on a phone tapped "Play with guests": the room was made, then the app page
+waited 30 s and showed "room … not synced within 30000ms". No report: the app had
+already started. So:
+
+1. **Opening an app reports its failure** (`label=widget-open`): the error text, the
+   widget's display name, the sync state (`syncStatus()`), and whether the account is a
+   guest. Room ids, user ids and tokens are scrubbed from every field (`src/report.ts`).
+   One report per message per page load.
+2. **The sync state is in the error.** "not synced within 30000ms (sync error: …)". A
+   sync that cannot start fails at once ("sync could not start: …") instead of after 30 s.
+
+Done when: a forced widget-open failure produces a `widget-open` report with the sync
+state and without room or user ids (`src/report.test.ts` covers the scrubbing).
+
 ## Learnings
 
 - 2026-12-26: Safari 14.2, 15.0, 15.4, 16.0 and 16.4 (Playwright WebKit builds) all start next.marcade.app; the iPad failure is not plain WebKit age. The WASM code section is 37 MB (opt-level 3, no LTO).
 - 2026-12-26: The public `/_rageshake/api/listing/` path falls through to the Player's SPA, so the listing really is private; only the submit path is routed (rewrite-target).
+- 2026-12-26: The sync service is now built with `withOfflineMode()` and watched with `state()`; on `error`/`terminated` it is restarted (1 s → 30 s backoff). Before, a sync that stopped on an error stayed stopped, and every later room wait timed out. A new client (another account in the same tab) gets its own service; the old one was module-global.
+- 2026-12-26: Root cause of the guest "not synced within 30000ms" (from the Synapse access log of `@guest_dyost4kl`): the last sliding-sync request was at 08:57:11; "Play with guests" at 08:59:48 joined and added the widget, but no sync request followed. Reproduced on production by aborting a single sliding-sync request (Playwright): every later room open timed out. With offline mode + restart the service goes `offline` → `running` within milliseconds, also after five aborts in a row, and the app opens.

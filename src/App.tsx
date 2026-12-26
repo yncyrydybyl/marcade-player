@@ -24,7 +24,8 @@ import {
   wipeMatrixStores,
   type QrPhase,
 } from "./matrix/login";
-import { getRoomWhenReady, startSync } from "./matrix/room";
+import { getRoomWhenReady, startSync, syncStatus } from "./matrix/room";
+import { sendReport } from "./report";
 import { GuestJoin } from "./v2/guest/GuestJoin";
 import { KeepAccountButton } from "./v2/guest/KeepAccount";
 import { guestErrorText, provisionGuest, type GuestPhase } from "./v2/guest/guest";
@@ -1014,7 +1015,10 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         const [ffi, room] = await Promise.all([
           loadFfi(),
           (async () => {
-            await startSync(client).catch(() => {});
+            // A sync that cannot start would only show up as a 30 s room timeout.
+            await startSync(client).catch((e) => {
+              throw new Error(`sync could not start: ${String((e as Error)?.message ?? e)}`);
+            });
             setOpening({
               roomId,
               phase: "Waiting for the room to sync… (large accounts can take up to 30s)",
@@ -1070,6 +1074,12 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         );
         setActiveWidgetKey(key);
       } catch (e) {
+        // ADR 0036 amendment: widget-open failures report themselves too.
+        sendReport("widget-open", `Could not open an app: ${String((e as Error)?.message ?? e)}`, {
+          widget: widgetDisplayName(w),
+          sync: syncStatus(),
+          guest: String(/^@guest_/.test(sessionInfo.userId)),
+        });
         surfaceError(e);
       } finally {
         setOpening(null);

@@ -223,6 +223,7 @@ function AppPage({
   const [picking, setPicking] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [err, setErr] = useState("");
 
   if (!app) {
@@ -238,7 +239,9 @@ function AppPage({
 
   // ADR 0035 § 2: a room on marcade.app that guests may join, made by the Cabinet bot.
   const playWithGuests = async () => {
-    if (!session) return;
+    // A second tap can land before `busy` disables the button: two rooms.
+    if (!session || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setErr("");
     try {
@@ -253,12 +256,14 @@ function AppPage({
     } catch (e) {
       setErr(guestErrorText(e));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const install = async (t: { roomId: string } | { newRoom: string }) => {
-    if (!session) return;
+    if (!session || busyRef.current) return;
+    busyRef.current = true;
     setPicking(false);
     setBusy(true);
     setErr("");
@@ -269,6 +274,7 @@ function AppPage({
     } catch (e) {
       setErr(String((e as Error)?.message ?? e));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

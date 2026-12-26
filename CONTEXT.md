@@ -153,6 +153,6 @@ registry** room and lifts the limit. Not Matrix's built-in `kind=guest`.
 
 ## Reports (ADR 0036)
 
-**Startup report**: a rageshake report (`app=marcade`, `label=startup`) the startup
+**Startup report**: a rageshake report (`app=marcade`, `label=startup`; `widget-open` when an app fails to open) the startup
 fallback sends once when Marcade could not start: error, user agent, build, timings.
 Nothing personal.
