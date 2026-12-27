@@ -53,7 +53,7 @@ export function PlayJoin(props: {
     const p = props.phase ? PROGRESS[props.phase] : 0.1;
     return (
       <div className="v2-play v2-play-busy" data-testid="play-progress">
-        {invited && <AppGlyph name={app?.name ?? "App"} emoji={app?.emoji} icon={app ? storeIconUrl(app) : undefined} size={72} />}
+        {invited && <AppGlyph name={app?.name ?? "App"} emoji={app ? app.emoji : "🎲"} icon={app ? storeIconUrl(app) : undefined} size={72} />}
         <h1 className="mc-title">Getting you in…</h1>
         <div className="v2-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
           <span style={{ width: `${Math.round(p * 100)}%` }} />
@@ -69,7 +69,7 @@ export function PlayJoin(props: {
     <div className="v2-play" data-testid="play-join">
       {invited ? (
         <>
-          <AppGlyph name={app?.name ?? "App"} emoji={app?.emoji} icon={app ? storeIconUrl(app) : undefined} size={80} />
+          <AppGlyph name={app?.name ?? "App"} emoji={app ? app.emoji : "🎲"} icon={app ? storeIconUrl(app) : undefined} size={80} />
           <h1 className="mc-title" data-testid="play-app-name">
             {app?.name ?? "Let’s play"}
           </h1>
