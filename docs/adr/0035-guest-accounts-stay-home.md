@@ -78,6 +78,60 @@ deploy could not mark anyone and every guest creation failed closed.
    reads that state from the local database and ignores markers from anyone else.
 3. Everything else in this ADR stands.
 
+## Amendment 2 (2026-12-27): play without an account; the UI never says "guest"
+
+Replaces the UI parts of Decision 2, 3 and 4 and of Consequences ("Join as a guest", "Play
+with guests", "Keep this account" in the top bar). The accounts, the stay-home rule, guest
+rooms and the kept registry stand.
+
+**Why.** Testing with real people showed the flow is confusing: a visitor from a link has to
+pick one of three sign-in methods, the host has to pick between "Add to a room", "Play with
+guests" and "Share", and the gap between guest rooms and other rooms appears as an error.
+Products that let people in without an account (Element Call, Discord, Jitsi, Meet,
+Kahoot, Excalidraw) agree: the link is the invitation, the only question is a name, an
+account is offered later, and the word "guest" is never shown.
+
+Wireframe: `docs/v2/ux/play-without-account.svg` (rows A and B).
+
+1. **The entry decides.** A signed-out visitor of an invite link (`/r/<room>/<app>`) sees
+   the app (icon, name, "<inviter> invited you to play"), one field "What should everyone
+   call you?" prefilled with a rolled name (🎲), and one button **Play** (A1). "I have a
+   Matrix account" is a link below it that opens today's sign-in choices. The inviter's
+   display name comes from the link (`?by=`), shown as given and only as a greeting.
+2. **One progress line.** Account, proof-of-work, join and app load show as "Getting you
+   in…" with one bar (A2); no technical phases.
+3. **The word "guest" is not shown.** Not on buttons, banners, errors or the top bar.
+   The top bar shows a name chip ("🐸 Fluffy"); tapping it opens: name, **Save this
+   account**, Sign out (A3). Internals keep `guest_*`, the module and the registry.
+4. **Saving is offered once, at a moment that matters** (A4): when the first app is closed
+   or after 10 minutes of play, a sheet "Come back as Fluffy Llama?" with a password field,
+   "Save account" and "Not now". Again on sign-out ("you would lose Fluffy Llama"). Always
+   in the name-chip menu. "Save" replaces "Keep" in the UI.
+5. **The host has one button: Invite people** (B1). It makes a room anyone can join
+   (`POST /v1/guest-rooms`, as Decision 2), adds the app, opens it and shows the share sheet
+   with link, QR code, Copy and Share… (B2). "Add to one of my rooms" stays as the
+   secondary button for Matrix rooms. "Play with guests" goes.
+6. **The room limit is explained before, not after.** "Invite people" in a room that is not
+   on `marcade.app` says once: "Only people with a Matrix account can join it", with "Copy
+   link for Matrix users" and the primary "Play here with anyone instead", which makes a
+   new room anyone can join with the same app (B3). A visitor without an account who opens a
+   link to such a room gets a page "This room is for Matrix users", with "Sign in with
+   Matrix", instead of a 403 error (B4).
+7. **Signed-out home** (`/`, no link): "Try it" first (name → Play → Home with suggested
+   apps), "Sign in" second.
+
+**Done when** (replaces the second bullet of *Done when*):
+- e2e (phone viewport, live): a signed-out visitor opens an invite link, taps **Play**
+  without typing, and the app runs within 10 s; no visible text on that path contains
+  "guest" (case-insensitive).
+- e2e: host taps **Invite people** once → one new room, app running, share sheet with a
+  link that passes the first test.
+- e2e: a signed-out visitor of a link to a room on another server sees the B4 page.
+
+**Open question.** A saved account signs in elsewhere as `guest_ab12cd` (Matrix ids never
+change). The save sheet must show that sign-in name, or saving needs a chosen username,
+which means a new account and moving the rooms over. Decide before building A4.
+
 ## Learnings
 
 - 2026-12-25: MAS (`authorization_grant.rego`) allows `urn:synapse:admin:*` only for

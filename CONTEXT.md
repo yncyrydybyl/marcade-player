@@ -149,7 +149,11 @@ _Avoid_: "DM" (it is a bot-created room with fixed power levels, not a DM)
 **Guest account**: a `marcade.app` account `@guest_…` made in one tap by the cabinet
 provisioner. It **stays home**: it can only join rooms created on `marcade.app` and cannot
 invite other servers' users. **Keeping** it (setting a password) lists it in the **kept
-registry** room and lifts the limit. Not Matrix's built-in `kind=guest`.
+registry** room and lifts the limit. Not Matrix's built-in `kind=guest`. The UI never says
+"guest": people **play without an account** and may **save** it later (amendment 2).
+
+**Invite people**: the host's one button: a room anyone can join, on `marcade.app`, with the
+app in it, and a share sheet (link, QR). **Invite link**: that room's `/r/<room>/<app>` link.
 
 ## Reports (ADR 0036)
 
