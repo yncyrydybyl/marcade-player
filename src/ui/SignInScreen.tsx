@@ -67,7 +67,7 @@ export interface SignInScreenProps {
   onRestartQr(): void;
   onStartSso(): void;
   onHelp(): void;
-  /** v2 (ADR 0035): offer "Join as guest" first; `guestView` is shown for method "guest". */
+  /** v2 (ADR 0035 amd. 2): "Play without an account"; `guestView` (the Play screen) is shown for method "guest". */
   onChooseGuest?(): void;
   guestView?: ReactNode;
 }
@@ -227,10 +227,8 @@ export function SignInScreen(props: SignInScreenProps) {
                       disabled={busy}
                     >
                       <span className="mc-option-badge">No account needed</span>
-                      <span className="mc-option-title">Join as a guest 🎲</span>
-                      <span className="mc-option-sub">
-                        Pick a fun name and you’re in, in seconds. Works in rooms made for guests.
-                      </span>
+                      <span className="mc-option-title">Play without an account 🎲</span>
+                      <span className="mc-option-sub">Pick a name and play, in seconds. No sign-up.</span>
                     </button>
                   )}
                   <button

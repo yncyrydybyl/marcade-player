@@ -26,9 +26,19 @@ import {
 } from "./matrix/login";
 import { getRoomWhenReady, startSync, syncStatus } from "./matrix/room";
 import { sendReport } from "./report";
-import { GuestJoin } from "./v2/guest/GuestJoin";
-import { KeepAccountButton } from "./v2/guest/KeepAccount";
-import { guestErrorText, provisionGuest, type GuestPhase } from "./v2/guest/guest";
+import { PlayJoin } from "./v2/guest/PlayJoin";
+import { AccountChip, isUnkeptGuest, markSaveOffered, SaveAccountDialog, saveOfferDue } from "./v2/guest/AccountChip";
+import {
+  appIdOfWidget,
+  createGuestRoom,
+  GUEST_SERVER,
+  guestErrorText,
+  inviterFromLocation,
+  playerName,
+  provisionGuest,
+  withInviter,
+  type GuestPhase,
+} from "./v2/guest/guest";
 import { acquireTabLock, stealTabLock } from "./matrix/tabLock";
 import {
   addWidgetToRoom,
@@ -40,6 +50,9 @@ import {
   listRooms,
   listRoomsViaSync,
   joinRoom,
+  joinVia,
+  myDisplayName,
+  roomHomeServer,
   type RoomSummary,
   type SessionInfo,
 } from "./matrix/api";
@@ -230,6 +243,9 @@ export function readWidgetDeepLink(): WidgetDeepLink | null {
   }
 }
 
+/** Set before signing out from the B4 page (ADR 0035 amd. 2): show the Matrix sign-in after the reload. */
+const MATRIX_SIGNIN_KEY = "marcade.signin-matrix";
+
 export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
   const v2 = variant === "v2";
   // v2: the path is the route (ADR 0021). Navigation pushes a history entry.
@@ -239,7 +255,13 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
     if (window.location.pathname !== path) window.history.pushState({ marcadeV2: 1 }, "", path);
     setV2Route(r);
   }, []);
-  const [v2Share, setV2Share] = useState<null | { url: string; title: string }>(null);
+  const [v2Share, setV2Share] = useState<null | {
+    url: string;
+    title: string;
+    invite?: "anyone" | { matrixOnly: string; onPlayWithAnyone(): void };
+  }>(null);
+  // ADR 0035 amd. 2 (A4): the one-time "Come back as …?" sheet.
+  const [saveOffer, setSaveOffer] = useState(false);
   // A restore that hangs (engine download on a slow line, a store held by a frozen
   // tab) must not leave an eternal spinner: after 15 s offer Retry / Sign in again.
   const [restoreSlow, setRestoreSlow] = useState(false);
@@ -273,7 +295,20 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
   const homeserverTarget = homeserverInput.trim() || HOMESERVER;
   // Sign-in screen step (ADR 0012) + QR cancel/restart plumbing: aborting the
   // pending generate() is how "back" and "use another server" work.
-  const [signInMethod, setSignInMethod] = useState<SignInMethod>("choose");
+  // v2: the entry is "Play" (ADR 0035 amd. 2); signing in with Matrix is the link below it.
+  const [signInMethod, setSignInMethod] = useState<SignInMethod>(() => {
+    if (variant !== "v2") return "choose";
+    // "Sign in with Matrix" (B4) signs out and reloads: land on the Matrix sign-in then.
+    try {
+      if (sessionStorage.getItem(MATRIX_SIGNIN_KEY)) {
+        sessionStorage.removeItem(MATRIX_SIGNIN_KEY);
+        return "choose";
+      }
+    } catch {
+      /* ignore */
+    }
+    return "guest";
+  });
   const [qrShowHomeserver, setQrShowHomeserver] = useState(false);
   const [qrRestart, setQrRestart] = useState(false);
   const qrAbortRef = useRef<AbortController | null>(null);
@@ -1089,20 +1124,31 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
   );
 
   // Close one widget tab (its RoomWidget unmounts, which disposes the pump).
-  const closeWidgetTab = useCallback((key: string) => {
-    setOpenWidgets((prev) => {
-      const next = prev.filter((o) => o.key !== key);
-      setActiveWidgetKey((cur) => (cur === key ? (next[next.length - 1]?.key ?? null) : cur));
-      return next;
-    });
-  }, []);
+  const closeWidgetTab = useCallback(
+    (key: string) => {
+      setOpenWidgets((prev) => {
+        const next = prev.filter((o) => o.key !== key);
+        setActiveWidgetKey((cur) => (cur === key ? (next[next.length - 1]?.key ?? null) : cur));
+        return next;
+      });
+      // ADR 0035 amd. 2 (A4): after the first app closes, offer saving once.
+      if (session && saveOfferDue(session)) setSaveOffer(true);
+    },
+    [session],
+  );
+  // …or after 10 minutes of play.
+  useEffect(() => {
+    if (!session || !saveOfferDue(session)) return;
+    const t = setTimeout(() => saveOfferDue(session) && setSaveOffer(true), 10 * 60_000);
+    return () => clearTimeout(t);
+  }, [session]);
 
   // Adding an app from the Apps tab is a two-part intent: install the widget AND
   // go use it. Landing back on the catalog with the dialog gone gives the user no
   // evidence anything happened — so the room's new widget opens right away, the
   // same ending the deep-link path (loadWidgetByUrl) already has.
   const handleAppAdded = useCallback(
-    (roomId: string, widget: DiscoveredWidget) => {
+    (roomId: string, widget: DiscoveredWidget, opts?: { invite?: boolean }) => {
       // Leaving the widget view later lands on Rooms, where the widget now lives.
       setTab("rooms");
       void (async () => {
@@ -1111,10 +1157,67 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         // starves the thing the user is actually waiting for. openWidget reports
         // its own failures, so the refresh runs either way.
         await openWidget(roomId, widget);
+        // "Invite people" (ADR 0035 amd. 2, B2): the app runs, now the link to share.
+        if (opts?.invite && sessionInfo) {
+          const by = playerName(sessionInfo.userId) ?? (await myDisplayName(sessionInfo).catch(() => null));
+          setV2Share({
+            url: withInviter(linkFor({ kind: "widget", room: roomId, widgetId: widget.widgetId }), by),
+            title: widgetDisplayName(widget, catalogAppForWidget(widget)?.name),
+            invite: "anyone",
+          });
+        }
         void refreshRooms();
       })();
     },
-    [openWidget, refreshRooms],
+    [openWidget, refreshRooms, sessionInfo],
+  );
+
+  // "Invite people" on a running app (ADR 0035 amd. 2, B2/B3): a room on marcade.app is
+  // open to anyone; for a room elsewhere, say so and offer a new room anyone can join.
+  const inviteToWidget = useCallback(
+    async (o: { roomId: string; widgetId: string; rawUrl: string; type?: string; name: string }) => {
+      if (!sessionInfo) return;
+      const url = linkFor({ kind: "widget", room: o.roomId, widgetId: o.widgetId });
+      const home = await roomHomeServer(sessionInfo, o.roomId).catch(() => null);
+      const by = playerName(sessionInfo.userId) ?? (await myDisplayName(sessionInfo).catch(() => null));
+      if (home === GUEST_SERVER) {
+        setV2Share({ url: withInviter(url, by), title: o.name, invite: "anyone" });
+        return;
+      }
+      setV2Share({
+        url,
+        title: o.name,
+        invite: {
+          matrixOnly: home ?? "another server",
+          onPlayWithAnyone: () => {
+            setV2Share(null);
+            void (async () => {
+              try {
+                const app: WidgetApp = catalogAppForWidget(o) ?? {
+                  id: appIdOfWidget(o.widgetId) ?? "app",
+                  name: o.name,
+                  tagline: "",
+                  category: "Collaboration",
+                  emoji: "",
+                  url: o.rawUrl,
+                  type: o.type ?? "m.custom",
+                };
+                const roomId = await createGuestRoom(
+                  { homeserverUrl: sessionInfo.baseUrl, userId: sessionInfo.userId, accessToken: await sessionInfo.getToken() },
+                  o.name,
+                );
+                await joinVia(sessionInfo, roomId, [GUEST_SERVER]);
+                const w = await addWidgetToRoom(sessionInfo, roomId, app);
+                handleAppAdded(roomId, w, { invite: true });
+              } catch (e) {
+                surfaceError(new Error(guestErrorText(e)));
+              }
+            })();
+          },
+        },
+      });
+    },
+    [sessionInfo, handleAppAdded, surfaceError],
   );
 
   // Keep browser history in sync with the view (src/nav.ts): every section and
@@ -1185,11 +1288,16 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
   // v2: the app on screen is its own link, /r/<room>/<widget> (ADR 0021). Leaving
   // it returns to the page it was opened from (or its room, after a cold link).
   const v2Before = useRef<string | null>(null);
+  // Only LEAVING an app returns to its room: a cold link to /r/<room>/<widget> (an invite
+  // link, before the app is open) must keep its widget id and `?by=` (ADR 0035 amd. 2).
+  const v2HadActive = useRef(false);
   useEffect(() => {
     if (!v2) return;
     const active = openWidgets.find((o) => o.key === activeWidgetKey) ?? null;
     const here = window.location.pathname;
     const hereRoute = parseRoute(here);
+    const wasActive = v2HadActive.current;
+    v2HadActive.current = !!active;
     if (active) {
       const already = hereRoute.kind === "widget" && hereRoute.widgetId === active.widgetId;
       if (!already) {
@@ -1198,7 +1306,7 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         window.history.pushState({ marcadeV2: 1 }, "", routePath(r));
         setV2Route(r);
       }
-    } else if (hereRoute.kind === "widget") {
+    } else if (hereRoute.kind === "widget" && wasActive) {
       const back =
         v2Before.current && parseRoute(v2Before.current).kind !== "widget"
           ? v2Before.current
@@ -1529,12 +1637,21 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
               : undefined
           }
           guestView={
-            <GuestJoin
+            <PlayJoin
+              ready={bindings === "ready"}
               busy={loggingIn}
               phase={guestPhase}
               error={error}
-              onJoin={(name) => void loginGuest(name)}
-              onBack={() => {
+              appId={
+                v2Route.kind === "widget"
+                  ? appIdOfWidget(v2Route.widgetId)
+                  : v2Route.kind === "app"
+                    ? v2Route.appId
+                    : null
+              }
+              inviter={inviterFromLocation()}
+              onPlay={(name) => void loginGuest(name)}
+              onSignIn={() => {
                 setError("");
                 setSignInMethod("choose");
               }}
@@ -1597,7 +1714,7 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
             <span className="mc-tabbtn" style={{ opacity: 0.6, cursor: "default" }} title="Marcade 2.0 preview">
               2.0 preview
             </span>
-            <KeepAccountButton userId={session} />
+
           </nav>
         ) : (
           <nav className="mc-tabs" aria-label="Sections">
@@ -1645,10 +1762,14 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
           >
             ⚙
           </button>
-          {session && (
-            <span className="mc-user" title={session} data-testid="session-user">
-              {session}
-            </span>
+          {session && v2 && isUnkeptGuest(session) ? (
+            <AccountChip userId={session} onSignOut={() => void logout()} />
+          ) : (
+            session && (
+              <span className="mc-user" title={session} data-testid="session-user">
+                {session}
+              </span>
+            )
           )}
         </div>
       </header>
@@ -1745,14 +1866,9 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
                 type="button"
                 className="mc-btn mc-btn-secondary mc-btn-inline"
                 data-testid="v2-widget-share"
-                onClick={() =>
-                  setV2Share({
-                    url: linkFor({ kind: "widget", room: activeOpenWidget.roomId, widgetId: activeOpenWidget.widgetId }),
-                    title: activeOpenWidget.name,
-                  })
-                }
+                onClick={() => void inviteToWidget(activeOpenWidget)}
               >
-                Share
+                Invite people
               </button>
             )}
             {activeOpenWidget && (
@@ -1916,6 +2032,14 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
             roomsProgress={roomsProgress}
             openWidget={openWidget}
             onAppAdded={handleAppAdded}
+            onSignInWithMatrix={() => {
+              try {
+                sessionStorage.setItem(MATRIX_SIGNIN_KEY, "1");
+              } catch {
+                /* ignore */
+              }
+              void logout();
+            }}
           />
         )}
 
@@ -1947,7 +2071,17 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
       )}
 
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
-      {v2Share && <ShareDialog url={v2Share.url} title={v2Share.title} onClose={() => setV2Share(null)} />}
+      {v2Share && <ShareDialog url={v2Share.url} title={v2Share.title} invite={v2Share.invite} onClose={() => setV2Share(null)} />}
+      {saveOffer && session && (
+        <SaveAccountDialog
+          userId={session}
+          reason="offer"
+          onClose={() => {
+            markSaveOffered(session);
+            setSaveOffer(false);
+          }}
+        />
+      )}
       {settingsOpen && (
         <SettingsDialog
           session={session}

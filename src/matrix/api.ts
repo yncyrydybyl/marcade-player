@@ -537,6 +537,35 @@ export async function myMembership(s: SessionInfo, roomId: string): Promise<stri
   return c.membership ?? null;
 }
 
+/**
+ * The room lives on another server and only Matrix accounts may join it (ADR 0035 amd. 2,
+ * wireframe B4). Shown as a page, not as an error text.
+ */
+export class MatrixOnlyRoomError extends Error {
+  constructor() {
+    super("This room is for Matrix users.");
+    this.name = "MatrixOnlyRoomError";
+  }
+}
+
+/** The server whose user created a room (from the create event's sender), or null. */
+export async function roomHomeServer(s: SessionInfo, roomId: string): Promise<string | null> {
+  const res = await csFetch(s, `/rooms/${encodeURIComponent(roomId)}/state/m.room.create/?format=event`);
+  if (!res.ok) return null;
+  const ev = (await res.json()) as { sender?: string; content?: { creator?: string } };
+  const who = ev.sender ?? ev.content?.creator ?? "";
+  const i = who.indexOf(":");
+  return i > 0 ? who.slice(i + 1) : null;
+}
+
+/** The signed-in user's display name, or null. */
+export async function myDisplayName(s: SessionInfo): Promise<string | null> {
+  const res = await csFetch(s, `/profile/${encodeURIComponent(s.userId)}/displayname`);
+  if (!res.ok) return null;
+  const n = ((await res.json()) as { displayname?: string }).displayname?.trim();
+  return n || null;
+}
+
 /** Join through `via` servers; returns the joined room id. */
 export async function joinVia(s: SessionInfo, idOrAlias: string, via: string[]): Promise<string> {
   const q = via.map((v) => `server_name=${encodeURIComponent(v)}`).join("&");
@@ -547,10 +576,8 @@ export async function joinVia(s: SessionInfo, idOrAlias: string, via: string[]):
   if (res.ok) return ((await res.json()) as { room_id: string }).room_id;
   const body = await res.text();
   if (res.status === 403) {
-    // ADR 0035: guest accounts only get into rooms made for guests.
-    if (/^@guest_[a-z2-7]+:marcade\.app$/.test(s.userId)) {
-      throw new Error("Guests can only join rooms made for guests. Ask whoever shared the link to use “Play with guests”.");
-    }
+    // ADR 0035: an account made with "Play" only gets into rooms on marcade.app.
+    if (/^@guest_[a-z2-7]+:marcade\.app$/.test(s.userId)) throw new MatrixOnlyRoomError();
     throw new Error(`This room does not let you in: you need an invite, or the room must be public.`);
   }
   throw new Error(`Joining failed: ${res.status} ${body}`);

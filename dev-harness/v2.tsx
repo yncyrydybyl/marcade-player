@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { V2Workspace } from "../src/v2/V2Workspace";
 import { RoomPicker, ShareDialog } from "../src/v2/ui";
 import type { Route } from "../src/v2/routes";
-import { GuestJoin } from "../src/v2/guest/GuestJoin";
+import { PlayJoin } from "../src/v2/guest/PlayJoin";
 import "../src/App.css";
 
 const S = "https://marcade.store/apps/";
@@ -39,7 +39,7 @@ function H() {
         {view === "guest" && (
           <div className="mc-signin-body">
             <div className="mc-card mc-login">
-              <GuestJoin busy={false} phase={null} error="" onJoin={() => {}} onBack={() => {}} />
+              <PlayJoin ready busy={false} phase={null} error="" appId="de.minagawa.fingertips" inviter="Yan" onPlay={() => {}} onSignIn={() => {}} />
             </div>
           </div>
         )}
