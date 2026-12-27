@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1370" viewBox="0 0 1240 1370">
+<title>Marcade v2 · Playing without an account (ADR 0035 amendment 2) · low-fi</title>
+<style>
+text{font-family:sans-serif;font-size:13px;fill:#222}
+.fr{fill:#fff;stroke:#222;stroke-width:2}.b{fill:#ececec;stroke:#aaa}.b2{fill:#d4d4d4;stroke:#999}
+.p{fill:#333}.pt{fill:#fff;font-weight:700}.h{font-size:20px;font-weight:700}.h2{font-size:15px;font-weight:700}
+.g{font-weight:700}.s{font-size:11px;fill:#666}.a{font-size:10.5px;fill:#c2410c}.lk{fill:#2563eb;font-size:12px}
+.dash{fill:none;stroke:#999;stroke-dasharray:5 4}.ln{stroke:#ccc}.c{text-anchor:middle}.big{font-size:30px}
+.sh{fill:#fff;stroke:#888;stroke-width:1.5}.cap{font-size:13px;font-weight:700;fill:#444}.row{font-size:17px;font-weight:700}
+</style>
+<rect width="100%" height="100%" fill="#fafafa"/>
+<text class="row" x="40" y="50">A · Someone opens an invite link (signed out, phone)</text>
+<g transform="translate(40,90)">
+<text class="cap" x="0" y="-12">A1 · Invite link</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<rect class="b2" x="90" y="50" width="80" height="80" rx="18"/>
+<text class="c big" x="130" y="98">🧩</text>
+<text class="h c" x="130" y="158">Fingertips</text>
+<text class="s c" x="130" y="178">Yan invited you to play</text>
+<text class="g" x="20" y="222">What should everyone call you?</text>
+<rect class="b" x="20" y="232" width="180" height="40" rx="10"/>
+<text class="" x="32" y="257">🐸 Fluffy Llama</text>
+<rect class="b" x="208" y="232" width="32" height="40" rx="10"/>
+<text class="c" x="224" y="257">🎲</text>
+<rect class="p" x="20" y="288" width="220" height="38" rx="10"/><text class="pt c" x="130.0" y="312">Play</text>
+<text class="s c" x="130" y="344">No account, no password.</text>
+<line class="ln" x1="20" y1="372" x2="240" y2="372"/>
+<text class="lk c" x="130" y="398">I have a Matrix account</text>
+<text class="a" x="16" y="470">No “guest”, no choice of methods.</text>
+<text class="a" x="16" y="486">One field, one button. Sign-in is</text>
+<text class="a" x="16" y="502">a link, not an equal option.</text>
+</g>
+<g transform="translate(340,90)">
+<text class="cap" x="0" y="-12">A2 · Getting in</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<rect class="b2" x="90" y="150" width="80" height="80" rx="18"/>
+<text class="c big" x="130" y="198">🧩</text>
+<text class="h2 c" x="130" y="262">Getting you in…</text>
+<rect class="b" x="50" y="280" width="160" height="8" rx="4"/>
+<rect class="b2" x="50" y="280" width="100" height="8" rx="4"/>
+<text class="s c" x="130" y="316">Fluffy Llama joins Yan’s game</text>
+<text class="a" x="16" y="470">Account, proof-of-work, join and</text>
+<text class="a" x="16" y="486">widget load run here; one progress</text>
+<text class="a" x="16" y="502">line, no technical phases.</text>
+</g>
+<g transform="translate(640,90)">
+<text class="cap" x="0" y="-12">A3 · Playing</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<text class="h2" x="16" y="48">← </text>
+<text class="g c" x="130" y="48">Fingertips</text>
+<rect class="b" x="176" y="32" width="72" height="24" rx="12"/>
+<text class="s c" x="212" y="49">🐸 Fluffy</text>
+<line class="ln" x1="2" y1="62" x2="258" y2="62"/>
+<rect class="dash" x="12" y="72" width="236" height="380" rx="8"/>
+<text class="s c" x="130" y="262">the app</text>
+<text class="a" x="16" y="470">Top bar: just the name chip.</text>
+<text class="a" x="16" y="486">Tap it: name, “Save this account”,</text>
+<text class="a" x="16" y="502">“Sign out”. No permanent banner.</text>
+</g>
+<g transform="translate(940,90)">
+<text class="cap" x="0" y="-12">A4 · Save, later</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<rect class="b" x="12" y="72" width="236" height="200" rx="8"/>
+<text class="s c" x="130" y="170">the app</text>
+<rect class="sh" x="0" y="250" width="260" height="290" rx="20"/>
+<text class="h2 c" x="130" y="290">Come back as Fluffy Llama?</text>
+<text class="s c" x="130" y="314">Save this account to play again</text>
+<text class="s c" x="130" y="330">tomorrow or on another device.</text>
+<rect class="b" x="20" y="346" width="220" height="34" rx="8"/>
+<text class="s" x="32" y="368">Password</text>
+<rect class="p" x="20" y="392" width="220" height="38" rx="10"/><text class="pt c" x="130.0" y="416">Save account</text>
+<text class="lk c" x="130" y="452">Not now</text>
+<text class="a" x="16" y="488">Once: after the first app closes or</text>
+<text class="a" x="16" y="504">10 min of play; again on sign-out</text>
+<text class="a" x="16" y="520">(“you would lose Fluffy Llama”).</text>
+</g>
+<text class="row" x="40" y="680">B · The host invites people</text>
+<g transform="translate(40,720)">
+<text class="cap" x="0" y="-12">B1 · App page</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<text class="h2" x="16" y="48">←</text>
+<text class="g c" x="130" y="48">Fingertips</text>
+<line class="ln" x1="2" y1="62" x2="258" y2="62"/>
+<rect class="b2" x="16" y="76" width="64" height="64" rx="14"/>
+<text class="c big" x="48" y="116">🧩</text>
+<text class="h2" x="92" y="100">Fingertips</text>
+<text class="s" x="92" y="120">Touch the screen together</text>
+<rect class="p" x="16" y="160" width="228" height="38" rx="10"/><text class="pt c" x="130.0" y="184">Invite people</text>
+<rect class="b" x="16" y="208" width="228" height="38" rx="10"/><text class="g c" x="130.0" y="232">Add to one of my rooms</text>
+<text class="a" x="16" y="456">One primary button. It makes a room</text>
+<text class="a" x="16" y="472">anyone can join (on marcade.app),</text>
+<text class="a" x="16" y="488">adds the app, opens it and shows</text>
+<text class="a" x="16" y="504">the share sheet. No “Play with guests”.</text>
+</g>
+<g transform="translate(340,720)">
+<text class="cap" x="0" y="-12">B2 · Share sheet</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<rect class="b" x="12" y="72" width="236" height="170" rx="8"/>
+<text class="s c" x="130" y="160">the app (running)</text>
+<rect class="sh" x="0" y="220" width="260" height="320" rx="20"/>
+<text class="h2 c" x="130" y="256">Invite people</text>
+<text class="s c" x="130" y="278">Anyone with this link can play,</text>
+<text class="s c" x="130" y="294">no account needed.</text>
+<rect class="b2" x="80" y="306" width="100" height="100" rx="6"/>
+<text class="c" x="130" y="362">QR</text>
+<rect class="b" x="20" y="418" width="220" height="30" rx="8"/>
+<text class="s" x="30" y="438">marcade.app/r/…/fingertips</text>
+<rect class="p" x="20" y="456" width="104" height="38" rx="10"/><text class="pt c" x="72.0" y="480">Copy</text>
+<rect class="b" x="136" y="456" width="104" height="38" rx="10"/><text class="g c" x="188.0" y="480">Share…</text>
+<text class="a" x="16" y="516">QR for the person next to you.</text>
+</g>
+<g transform="translate(640,720)">
+<text class="cap" x="0" y="-12">B3 · Room elsewhere</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<rect class="b" x="12" y="72" width="236" height="170" rx="8"/>
+<text class="s c" x="130" y="160">the app (in #team:example.org)</text>
+<rect class="sh" x="0" y="220" width="260" height="320" rx="20"/>
+<text class="h2 c" x="130" y="256">Invite people</text>
+<text class="s c" x="130" y="278">This room is on example.org.</text>
+<text class="s c" x="130" y="294">Only people with a Matrix account</text>
+<text class="s c" x="130" y="310">can join it.</text>
+<rect class="b" x="20" y="330" width="220" height="38" rx="10"/><text class="g c" x="130.0" y="354">Copy link for Matrix users</text>
+<rect class="p" x="20" y="380" width="220" height="38" rx="10"/><text class="pt c" x="130.0" y="404">Play here with anyone instead</text>
+<text class="s c" x="130" y="436">makes a new room anyone can join</text>
+<text class="a" x="16" y="488">Host in a room on another server:</text>
+<text class="a" x="16" y="504">the limit is explained once, with the</text>
+<text class="a" x="16" y="520">way out, not as an error later.</text>
+</g>
+<g transform="translate(940,720)">
+<text class="cap" x="0" y="-12">B4 · Visitor, room elsewhere</text>
+<rect class="fr" x="0" y="0" width="260" height="540" rx="20"/>
+<text class="s" x="16" y="18">9:41</text>
+<text class="g" x="16" y="48">Marcade</text>
+<line class="ln" x1="2" y1="62" x2="258" y2="62"/>
+<rect class="b2" x="90" y="100" width="80" height="80" rx="18"/>
+<text class="c big" x="130" y="148">🎲</text>
+<text class="h2 c" x="130" y="212">This room is for Matrix users</text>
+<text class="s c" x="130" y="236">Ask Yan to invite you with</text>
+<text class="s c" x="130" y="252">“Invite people”, or sign in.</text>
+<rect class="b" x="20" y="280" width="220" height="38" rx="10"/><text class="g c" x="130.0" y="304">Sign in with Matrix</text>
+<text class="a" x="16" y="488">Visitor opens a link to a room</text>
+<text class="a" x="16" y="504">elsewhere: a page, not a 403 error.</text>
+</g>
+</svg>

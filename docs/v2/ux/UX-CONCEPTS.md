@@ -17,6 +17,7 @@ Wireframes (low-fi, 390×844 phone / 1280×800 desktop):
 | [`link-open-strip.svg`](./link-open-strip.svg) | App link → sign-in → verify → app, phone (SSO) and desktop (QR) |
 | [`consent-prompts.svg`](./consent-prompts.svg) | Three consent cases: room app, personal app, undeclared request |
 | [`room-page-spaces.svg`](./room-page-spaces.svg) | Room page (`/r/<room>`) under Q1 options A, B, E |
+| [`play-without-account.svg`](./play-without-account.svg) | Invite link → name → Play; save later; host "Invite people" (ADR 0035 amendment 2) |
 
 ## 1. Principles
 
@@ -360,3 +361,13 @@ room an action starts from), **Declared capabilities**, **Display context**, **I
 - **No Home/app-page budget**: only the index (0019) and link (0022) have numbers.
 - **"Three circles"** (0016 title) vs four filters in 0024.2 (*All apps*); fine, but name
   it a filter, not a circle.
+
+## 15. Playing without an account (ADR 0035 amendment 2)
+
+Wireframe `play-without-account.svg`. The link is the invitation; the only question is a
+name. Row A: invite link → "What should everyone call you?" (rolled name, 🎲) → **Play** →
+"Getting you in…" → the app, with a name chip in the top bar; "Save this account" is offered
+once after playing, and always in the chip menu. Row B: the host's one primary button is
+**Invite people** (room anyone can join, app added, share sheet with link and QR); in a room
+on another server it explains the limit first and offers "Play here with anyone instead".
+The word "guest" never appears in the UI.
