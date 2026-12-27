@@ -11,6 +11,7 @@ import {
   createRoom,
   fetchRoomWidgets,
   joinVia,
+  MatrixOnlyRoomError,
   myMembership,
   resolveRoom,
   roomName as fetchRoomName,
@@ -22,6 +23,7 @@ import { allApps, appForUrl, matches, sharedApps, type AppTile, type Place } fro
 import { routePath, type Route } from "./routes";
 import { AppGlyph, RoomPicker, ShareDialog, storeIconUrl } from "./ui";
 import { createGuestRoom, GUEST_SERVER, guestErrorText } from "./guest/guest";
+import { isUnkeptGuest } from "./guest/AccountChip";
 import "./v2.css";
 
 export interface V2Props {
@@ -32,8 +34,13 @@ export interface V2Props {
   roomsLoading: boolean;
   roomsProgress: { total: number; loaded: number };
   openWidget: (roomId: string, w: DiscoveredWidget) => Promise<void>;
-  /** A widget was installed into `roomId`: open it and refresh the room list. */
-  onAppAdded: (roomId: string, w: DiscoveredWidget) => void;
+  /**
+   * A widget was installed into `roomId`: open it and refresh the room list. `invite`:
+   * it was made by "Invite people", so show the invite sheet once it runs (ADR 0035 amd. 2).
+   */
+  onAppAdded: (roomId: string, w: DiscoveredWidget, opts?: { invite?: boolean }) => void;
+  /** Sign out and show the Matrix sign-in (the B4 page's way out). */
+  onSignInWithMatrix: () => void;
 }
 
 export function linkFor(r: Route): string {
@@ -221,7 +228,6 @@ function AppPage({
     [app, rooms, catalog],
   );
   const [picking, setPicking] = useState(false);
-  const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [err, setErr] = useState("");
@@ -237,8 +243,9 @@ function AppPage({
     );
   }
 
-  // ADR 0035 § 2: a room on marcade.app that guests may join, made by the Cabinet bot.
-  const playWithGuests = async () => {
+  // ADR 0035 § 2 + amd. 2 (B1): "Invite people" makes a room anyone can join (on
+  // marcade.app, by the Cabinet bot), adds the app, opens it and shows the invite sheet.
+  const invitePeople = async () => {
     // A second tap can land before `busy` disables the button: two rooms.
     if (!session || busyRef.current) return;
     busyRef.current = true;
@@ -252,7 +259,7 @@ function AppPage({
       );
       await joinVia(session, roomId, [GUEST_SERVER]);
       const w = await addWidgetToRoom(session, roomId, app);
-      onAppAdded(roomId, w);
+      onAppAdded(roomId, w, { invite: true });
     } catch (e) {
       setErr(guestErrorText(e));
     } finally {
@@ -296,23 +303,20 @@ function AppPage({
           type="button"
           className="mc-btn mc-btn-primary mc-btn-inline"
           disabled={busy || !session}
-          onClick={() => setPicking(true)}
-          data-testid="v2-add-to-room"
+          onClick={() => void invitePeople()}
+          data-testid="v2-invite"
+          title="A room anyone with the link can join, no account needed"
         >
-          {busy ? "Adding…" : "Add to a room"}
+          {busy ? "Just a moment…" : "Invite people"}
         </button>
         <button
           type="button"
           className="mc-btn mc-btn-secondary mc-btn-inline"
           disabled={busy || !session}
-          onClick={() => void playWithGuests()}
-          data-testid="v2-play-with-guests"
-          title="A new room anyone with the link can join, even without a Matrix account"
+          onClick={() => setPicking(true)}
+          data-testid="v2-add-to-room"
         >
-          Play with guests
-        </button>
-        <button type="button" className="mc-btn mc-btn-secondary mc-btn-inline" onClick={() => setSharing(true)}>
-          Share
+          Add to one of my rooms
         </button>
       </div>
       {err && <p className="mc-modal-err">{err}</p>}
@@ -351,7 +355,6 @@ function AppPage({
       {picking && (
         <RoomPicker rooms={rooms} loading={roomsLoading} title={app.name} onPick={(t) => void install(t)} onClose={() => setPicking(false)} />
       )}
-      {sharing && <ShareDialog url={linkFor({ kind: "app", appId: app.id })} title={app.name} onClose={() => setSharing(false)} />}
     </section>
   );
 }
@@ -364,6 +367,7 @@ type RoomState =
   | { s: "loading" }
   | { s: "error"; msg: string }
   | { s: "outside"; roomId: string; via: string[]; invited: boolean }
+  | { s: "matrix-only" }
   | { s: "member"; roomId: string; name: string; widgets: DiscoveredWidget[] };
 
 function RoomPage({
@@ -374,6 +378,7 @@ function RoomPage({
   navigate,
   openWidget,
   onAppAdded,
+  onSignInWithMatrix,
 }: V2Props & { roomRef: string; widgetId?: string; catalog: WidgetApp[] }) {
   const [st, setSt] = useState<RoomState>({ s: "loading" });
   const [busy, setBusy] = useState(false);
@@ -381,11 +386,23 @@ function RoomPage({
   const [adding, setAdding] = useState(false);
   const [sharing, setSharing] = useState<null | { url: string; title: string }>(null);
   const autoOpened = useRef(false);
+  const autoJoined = useRef(false);
+  const fail = (e: unknown) =>
+    setSt(e instanceof MatrixOnlyRoomError ? { s: "matrix-only" } : { s: "error", msg: String((e as Error)?.message ?? e) });
 
   const load = async (s: SessionInfo) => {
     const { roomId, via } = await resolveRoom(s, roomRef);
     const m = await myMembership(s, roomId);
-    if (m !== "join") return setSt({ s: "outside", roomId, via, invited: m === "invite" });
+    if (m !== "join") {
+      // Someone who just tapped "Play" on an invite link must not get a second button
+      // (ADR 0035 amd. 2, A1 → A3): join straight away.
+      if (isUnkeptGuest(s.userId) && !autoJoined.current) {
+        autoJoined.current = true;
+        await joinVia(s, roomId, via);
+        return load(s);
+      }
+      return setSt({ s: "outside", roomId, via, invited: m === "invite" });
+    }
     const [widgets, name] = await Promise.all([fetchRoomWidgets(s, roomId), fetchRoomName(s, roomId)]);
     setSt({ s: "member", roomId, name, widgets });
     if (widgetId && !autoOpened.current) {
@@ -398,7 +415,7 @@ function RoomPage({
 
   useEffect(() => {
     if (!session) return;
-    load(session).catch((e) => setSt({ s: "error", msg: String((e as Error)?.message ?? e) }));
+    load(session).catch(fail);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, roomRef, widgetId]);
 
@@ -409,7 +426,7 @@ function RoomPage({
       await joinVia(session, st.roomId, st.via);
       await load(session);
     } catch (e) {
-      setSt({ s: "error", msg: String((e as Error)?.message ?? e) });
+      fail(e);
     } finally {
       setBusy(false);
     }
@@ -439,6 +456,25 @@ function RoomPage({
       </button>
       {st.s === "loading" && <p className="v2-muted">Opening {roomRef}…</p>}
       {st.s === "error" && <p className="mc-modal-err">{st.msg}</p>}
+      {st.s === "matrix-only" && (
+        <div className="mc-card v2-join" data-testid="v2-matrix-only">
+          <div className="v2-guest-avatar" aria-hidden="true">
+            🎲
+          </div>
+          <h1 className="v2-app-name">This room is for Matrix users</h1>
+          <p className="v2-muted">
+            Ask whoever sent you the link to invite you with “Invite people”, or sign in with a Matrix account.
+          </p>
+          <div className="v2-actions">
+            <button type="button" className="mc-btn mc-btn-secondary mc-btn-inline" onClick={onSignInWithMatrix}>
+              Sign in with Matrix
+            </button>
+            <button type="button" className="mc-btn mc-btn-secondary mc-btn-inline" onClick={() => navigate({ kind: "home" })}>
+              Play something else
+            </button>
+          </div>
+        </div>
+      )}
       {st.s === "outside" && (
         <div className="mc-card v2-join" data-testid="v2-join">
           <h1 className="v2-app-name">{widgetId ? "Join to use this app" : "Join this room"}</h1>

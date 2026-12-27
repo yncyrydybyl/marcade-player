@@ -146,3 +146,4 @@ which means a new account and moving the rooms over. Decide before building A4.
 
 - Knocks have no Synapse spam-checker callback: a guest can still knock on a remote
   room. Acceptable for now (a knock only shows a request).
+- 2026-12-27 (amendment 2): a cold `/r/<room>/<widget>` link lost its widget id and `?by=` on load: the v2 URL sync treated "widget route, no app open" as "the app was closed" and went back to the room. It now only does that after an app was open. Invite links depend on it.

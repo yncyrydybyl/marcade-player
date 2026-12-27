@@ -162,54 +162,90 @@ export function RoomPicker({
   );
 }
 
-export function ShareDialog({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+/**
+ * Share sheet. `invite` makes it the "Invite people" sheet (ADR 0035 amd. 2): `"anyone"`
+ * for a room anyone can join (B2); `matrixOnly` for a room on another server, which says
+ * so up front and offers a room anyone can join instead (B3).
+ */
+export function ShareDialog({
+  url,
+  title,
+  onClose,
+  invite,
+}: {
+  url: string;
+  title: string;
+  onClose: () => void;
+  invite?: "anyone" | { matrixOnly: string; onPlayWithAnyone(): void };
+}) {
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
+  const matrixOnly = typeof invite === "object" ? invite : null;
   useEffect(() => {
+    if (matrixOnly) return;
     void QRCode.toDataURL(url, { margin: 1, width: 240 }).then(setQr, () => setQr(""));
-  }, [url]);
+  }, [url, matrixOnly]);
+  const copy = () =>
+    void navigator.clipboard.writeText(url).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
   return (
     <div className="mc-modal-scrim" onClick={onClose}>
       <div
         className="mc-modal v2-share"
         role="dialog"
         aria-modal="true"
-        aria-label="Share"
+        aria-label={invite ? "Invite people" : "Share"}
         data-testid="v2-share"
+        data-invite={invite ? (matrixOnly ? "matrix-only" : "anyone") : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mc-modal-head">
-          <h2 className="mc-modal-title">Share {title}</h2>
+          <h2 className="mc-modal-title">{invite ? "Invite people" : `Share ${title}`}</h2>
         </div>
-        {qr && <img className="v2-qr" src={qr} alt="QR code of the link" width={240} height={240} />}
-        <input className="mc-input" readOnly value={url} onFocus={(e) => e.target.select()} />
-        <p className="v2-muted v2-small">
-          People who open it sign in, join the room if it lets them in (public, or they are invited), and land in the
-          app.
-        </p>
-        <div className="mc-modal-actions">
-          {"share" in navigator && (
-            <button
-              type="button"
-              className="mc-btn mc-btn-secondary mc-btn-inline"
-              onClick={() => void navigator.share({ title, url }).catch(() => {})}
-            >
-              Share…
-            </button>
-          )}
-          <button
-            type="button"
-            className="mc-btn mc-btn-primary mc-btn-inline"
-            onClick={() =>
-              void navigator.clipboard.writeText(url).then(
-                () => setCopied(true),
-                () => setCopied(false),
-              )
-            }
-          >
-            {copied ? "Copied" : "Copy link"}
-          </button>
-        </div>
+        {matrixOnly ? (
+          <>
+            <p className="v2-muted v2-share-note">
+              This room is on <b>{matrixOnly.matrixOnly}</b>. Only people with a Matrix account can join it.
+            </p>
+            <div className="mc-modal-actions" style={{ flexDirection: "column", alignItems: "stretch" }}>
+              <button type="button" className="mc-btn mc-btn-secondary" onClick={copy} data-testid="v2-share-copy">
+                {copied ? "Copied" : "Copy link for Matrix users"}
+              </button>
+              <button type="button" className="mc-btn mc-btn-primary" onClick={matrixOnly.onPlayWithAnyone} data-testid="v2-play-anyone">
+                Play here with anyone instead
+              </button>
+            </div>
+            <p className="v2-muted v2-small">That makes a new room anyone can join, with {title} in it.</p>
+          </>
+        ) : (
+          <>
+            {invite && <p className="v2-muted v2-share-note">Anyone with this link can play, no account needed.</p>}
+            {qr && <img className="v2-qr" src={qr} alt="QR code of the link" width={240} height={240} />}
+            <input className="mc-input" readOnly value={url} onFocus={(e) => e.target.select()} data-testid="v2-share-url" />
+            {!invite && (
+              <p className="v2-muted v2-small">
+                People who open it sign in, join the room if it lets them in (public, or they are invited), and land in
+                the app.
+              </p>
+            )}
+            <div className="mc-modal-actions">
+              {"share" in navigator && (
+                <button
+                  type="button"
+                  className="mc-btn mc-btn-secondary mc-btn-inline"
+                  onClick={() => void navigator.share({ title, url }).catch(() => {})}
+                >
+                  Share…
+                </button>
+              )}
+              <button type="button" className="mc-btn mc-btn-primary mc-btn-inline" onClick={copy} data-testid="v2-share-copy">
+                {copied ? "Copied" : invite ? "Copy" : "Copy link"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -21,6 +21,8 @@ export interface GuestInfo {
   userId: string;
   recoverySecret: string;
   kept?: boolean;
+  /** The name picked at "Play" (ADR 0035 amd. 2: shown in the name chip and the save sheet). */
+  name?: string;
 }
 
 export class CabinetError extends Error {
@@ -191,7 +193,7 @@ export async function provisionGuest(displayName: string, onPhase?: (p: GuestPha
     recovery_secret_hash: hex(await sha256(fromB64url(recoverySecret))),
   });
   if (r.credential?.type !== "access_token") throw new CabinetError(500, "CAB_CREDENTIAL", "unexpected credential");
-  saveGuestInfo({ userId: r.user_id, recoverySecret });
+  saveGuestInfo({ userId: r.user_id, recoverySecret, name: displayName });
   return { homeserverUrl: r.homeserver, userId: r.user_id, deviceId: r.device_id, accessToken: r.credential.access_token };
 }
 
@@ -242,11 +244,40 @@ export function guestErrorText(e: unknown): string {
   if (e instanceof CabinetError) {
     if (e.errcode === "CAB_LIMITED") {
       const min = Math.ceil((e.retryAfterMs ?? 3_600_000) / 60_000);
-      return `Lots of new guests from your network right now. Try again in about ${min} minute${min === 1 ? "" : "s"}.`;
+      return `Lots of new players from your network right now. Try again in about ${min} minute${min === 1 ? "" : "s"}.`;
     }
-    if (e.errcode === "CAB_CLOSED") return "Guest accounts are paused right now. Please try again later.";
+    if (e.errcode === "CAB_CLOSED") return "Playing without an account is paused right now. Please try again later.";
     return e.message;
   }
   if (e instanceof TypeError) return "Could not reach the Marcade server. Check your connection.";
   return String((e as Error)?.message ?? e);
+}
+
+// ---- invite links (ADR 0035 amendment 2) -------------------------------------------------
+
+/** The app id inside a widget id Marcade wrote (`marcade-<appId>-<base36 time>`), else null. */
+export function appIdOfWidget(widgetId: string): string | null {
+  const m = /^marcade-(.+)-[0-9a-z]+$/.exec(widgetId);
+  return m ? m[1]! : null;
+}
+
+/** `url` with the inviter's display name as `?by=` (a greeting only, shown as given). */
+export function withInviter(url: string, by: string | null | undefined): string {
+  const name = (by ?? "").trim().slice(0, 60);
+  if (!name) return url;
+  const u = new URL(url);
+  u.searchParams.set("by", name);
+  return u.toString();
+}
+
+/** The inviter's name from the current link, if any. */
+export function inviterFromLocation(search: string = window.location.search): string | null {
+  const by = new URLSearchParams(search).get("by")?.trim();
+  return by ? by.slice(0, 60) : null;
+}
+
+/** The name this browser's unsaved player picked, without the emoji. */
+export function playerName(userId: string): string | null {
+  const g = guestInfo();
+  return g && g.userId === userId && g.name ? g.name : null;
 }
