@@ -65,3 +65,23 @@ export function serverOf(roomIdOrAlias: string): string | null {
   const i = roomIdOrAlias.indexOf(":");
   return i > 0 && i < roomIdOrAlias.length - 1 ? roomIdOrAlias.slice(i + 1) : null;
 }
+
+/**
+ * Room version 12 ids have no server part (`!<hash>`), so a link with one alone
+ * gives a non-member's homeserver nothing to join through. Links to such a room
+ * carry `?via=<server>` (the sharer's server is in the room), like matrix.to's.
+ */
+export function withVia(url: string, room: string, server: string | null | undefined): string {
+  if (!room.startsWith("!") || serverOf(room) || !server) return url;
+  const u = new URL(url);
+  u.searchParams.set("via", server);
+  return u.toString();
+}
+
+/** The `via` servers of the current link (see {@link withVia}). */
+export function viaFromSearch(search: string): string[] {
+  return new URLSearchParams(search)
+    .getAll("via")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}

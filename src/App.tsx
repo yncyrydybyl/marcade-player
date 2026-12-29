@@ -51,13 +51,15 @@ import {
   listRoomsViaSync,
   joinRoom,
   joinVia,
+  currentRoomState,
   myDisplayName,
   roomHomeServer,
+  roomName as fetchRoomName,
   type RoomSummary,
   type SessionInfo,
 } from "./matrix/api";
 // Rooms load progressively (accounts can have thousands of rooms); track how many.
-import { resolveWidgetUrl } from "./widget/template";
+import { browserLanguage, resolveWidgetUrl } from "./widget/template";
 import { ensureWidgetTemplate, type WidgetApp, catalogAppForWidget } from "./apps/catalog";
 import { widgetDisplayName, type DiscoveredWidget } from "./widget/discovery";
 import { RoomWidget } from "./widget/RoomWidget";
@@ -101,7 +103,7 @@ import { SettingsDialog, applyThemePref, loadThemePref } from "./ui/SettingsDial
 import "./App.css";
 import { V2Workspace, linkFor } from "./v2/V2Workspace";
 import { ShareDialog } from "./v2/ui";
-import { parseRoute, routePath, type Route } from "./v2/routes";
+import { parseRoute, routePath, serverOf, type Route } from "./v2/routes";
 
 // Apply the persisted theme before first paint (module scope, not an effect —
 // avoids a dark→light flash).
@@ -400,6 +402,20 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
     }
   });
   const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
+  // The account's display name from its profile, for the name in the top bar: a
+  // fresh browser profile has no local name, so it showed the full mxid.
+  const [myName, setMyName] = useState<string | null>(null);
+  useEffect(() => {
+    setMyName(null);
+    if (!sessionInfo) return;
+    let cancelled = false;
+    void myDisplayName(sessionInfo)
+      .then((n) => !cancelled && setMyName(n))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionInfo]);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [roomsProgress, setRoomsProgress] = useState<{ total: number; loaded: number }>({
@@ -460,7 +476,15 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         await startSync(c);
         const room = await getRoomWhenReady(c, roomId);
         const widgetId = "m1-widget";
-        const resolved = resolveWidgetUrl(widgetUrl, { widgetId, userId, roomId, deviceId, baseUrl: sessionHomeserver });
+        const resolved = resolveWidgetUrl(widgetUrl, {
+          widgetId,
+          userId,
+          roomId,
+          deviceId,
+          baseUrl: sessionHomeserver,
+          clientTheme: loadThemePref(),
+          clientLanguage: browserLanguage(),
+        });
         const url = `${resolved}&parentUrl=${encodeURIComponent(cleanParentUrl())}`;
         const waitForIframeLoad = p.get("waitForIframeLoad") !== "false";
         const key = `${roomId}::${widgetId}`;
@@ -1068,7 +1092,10 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
           roomId,
           deviceId: sessionInfo.deviceId,
           baseUrl: sessionHomeserver,
-          clientTheme: "dark",
+          // The theme the user picked in Settings, and the browser's language
+          // (was a fixed "dark" and no language, so the template said "en").
+          clientTheme: loadThemePref(),
+          clientLanguage: browserLanguage(),
         });
         // Refuse dangerous URLs before they reach an iframe src (javascript:,
         // data:, same-origin — the sandbox has allow-same-origin).
@@ -1086,7 +1113,11 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         // Label the tab with the WIDGET: two widgets of one room must not share
         // a label; the room name goes in the tooltip.
         const name = widgetDisplayName(w, catalogAppForWidget(w)?.name);
-        const roomName = rooms.find((r) => r.id === roomId)?.name || roomId;
+        // The room list loads lazily (v2 never needs it), so ask the server when
+        // it has not: the bar showed the raw room id.
+        const roomName =
+          rooms.find((r) => r.id === roomId)?.name ||
+          (await fetchRoomName(sessionInfo, roomId).catch(() => roomId));
         setOpenWidgets((prev) =>
           prev.some((o) => o.key === key)
             ? prev
@@ -1126,15 +1157,20 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
   // Close one widget tab (its RoomWidget unmounts, which disposes the pump).
   const closeWidgetTab = useCallback(
     (key: string) => {
-      setOpenWidgets((prev) => {
-        const next = prev.filter((o) => o.key !== key);
-        setActiveWidgetKey((cur) => (cur === key ? (next[next.length - 1]?.key ?? null) : cur));
-        return next;
-      });
+      // Worked out here, not inside the setOpenWidgets updater: a state update
+      // queued from inside another one's updater runs twice under StrictMode.
+      const next = openWidgets.filter((o) => o.key !== key);
+      const nextActive =
+        activeWidgetKey === key ? (next[next.length - 1]?.key ?? null) : activeWidgetKey;
+      // The last app on screen closed: leave its route now (see leaveWidgetView).
+      if (v2 && activeWidgetKey !== null && nextActive === null) leaveWidgetRoute();
+      setOpenWidgets((prev) => prev.filter((o) => o.key !== key));
+      setActiveWidgetKey(nextActive);
       // ADR 0035 amd. 2 (A4): after the first app closes, offer saving once.
       if (session && saveOfferDue(session)) setSaveOffer(true);
     },
-    [session],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session, openWidgets, activeWidgetKey, v2],
   );
   // …or after 10 minutes of play.
   useEffect(() => {
@@ -1161,7 +1197,7 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         if (opts?.invite && sessionInfo) {
           const by = playerName(sessionInfo.userId) ?? (await myDisplayName(sessionInfo).catch(() => null));
           setV2Share({
-            url: withInviter(linkFor({ kind: "widget", room: roomId, widgetId: widget.widgetId }), by),
+            url: withInviter(linkFor({ kind: "widget", room: roomId, widgetId: widget.widgetId }, serverOf(sessionInfo.userId)), by),
             title: widgetDisplayName(widget, catalogAppForWidget(widget)?.name),
             invite: "anyone",
           });
@@ -1177,7 +1213,7 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
   const inviteToWidget = useCallback(
     async (o: { roomId: string; widgetId: string; rawUrl: string; type?: string; name: string }) => {
       if (!sessionInfo) return;
-      const url = linkFor({ kind: "widget", room: o.roomId, widgetId: o.widgetId });
+      const url = linkFor({ kind: "widget", room: o.roomId, widgetId: o.widgetId }, serverOf(sessionInfo.userId));
       const home = await roomHomeServer(sessionInfo, o.roomId).catch(() => null);
       const by = playerName(sessionInfo.userId) ?? (await myDisplayName(sessionInfo).catch(() => null));
       if (home === GUEST_SERVER) {
@@ -1307,15 +1343,32 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
         setV2Route(r);
       }
     } else if (hereRoute.kind === "widget" && wasActive) {
-      const back =
-        v2Before.current && parseRoute(v2Before.current).kind !== "widget"
-          ? v2Before.current
-          : routePath({ kind: "room", room: hereRoute.room });
-      window.history.pushState({ marcadeV2: 1 }, "", back);
-      setV2Route(parseRoute(back));
+      leaveWidgetRoute();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v2, activeWidgetKey, openWidgets]);
+
+  // v2: from /r/<room>/<widget> back to the page the app was opened from (or its room).
+  const leaveWidgetRoute = () => {
+    const here = parseRoute(window.location.pathname);
+    if (here.kind !== "widget") return;
+    const back =
+      v2Before.current && parseRoute(v2Before.current).kind !== "widget"
+        ? v2Before.current
+        : routePath({ kind: "room", room: here.room });
+    window.history.pushState({ marcadeV2: 1 }, "", back);
+    setV2Route(parseRoute(back));
+  };
+
+  // "← Back" in the widget view (and closing the last tab). In v2 the route has to
+  // change in the SAME update as the widget view closing: when it changed one
+  // render later (in the effect above), the room page behind the view mounted
+  // with the old /r/<room>/<widget> route, auto-opened that widget again and put
+  // the URL back, so Back seemed to do nothing.
+  const leaveWidgetView = () => {
+    if (v2) leaveWidgetRoute();
+    setActiveWidgetKey(null);
+  };
 
   // The core flow: place a widget (given by URL) into a room and render it. The
   // target room comes from the link; when absent we create a fresh room so the
@@ -1763,11 +1816,11 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
             ⚙
           </button>
           {session && v2 && isUnkeptGuest(session) ? (
-            <AccountChip userId={session} onSignOut={() => void logout()} />
+            <AccountChip userId={session} displayName={myName} onSignOut={() => void logout()} />
           ) : (
             session && (
               <span className="mc-user" title={session} data-testid="session-user">
-                {session}
+                {myName ?? session}
               </span>
             )
           )}
@@ -1824,7 +1877,7 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
               type="button"
               className="mc-btn mc-btn-secondary mc-btn-inline"
               data-testid="widget-close"
-              onClick={() => setActiveWidgetKey(null)}
+              onClick={leaveWidgetView}
             >
               ← {v2 ? "Back" : (TABS.find((t) => t.id === tab)?.label ?? "Rooms")}
             </button>
@@ -1877,10 +1930,10 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
                 href={`https://matrix.to/#/${encodeURIComponent(activeOpenWidget.roomId)}`}
                 target="_blank"
                 rel="noreferrer"
-                title="Open this room in a Matrix client (matrix.to)"
+                title={`Open this room in a Matrix client (matrix.to) · ${activeOpenWidget.roomId}`}
                 data-testid="widget-room-link"
               >
-                {activeOpenWidget.roomId} ↗
+                {activeOpenWidget.roomName || activeOpenWidget.roomId} ↗
               </a>
             )}
             {error && <span className="mc-widget-err">{error}</span>}
@@ -1909,6 +1962,11 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
                   resolvedUrl={o.url}
                   waitForIframeLoad={o.waitForIframeLoad}
                   rtcTransports={rtcTransports}
+                  readRoomState={(type, stateKey) =>
+                    sessionInfo
+                      ? currentRoomState(sessionInfo, o.roomId, type, stateKey)
+                      : Promise.reject(new Error("no session"))
+                  }
                 />
               </div>
             ))}
@@ -2075,6 +2133,7 @@ export function App({ variant = "v1" }: { variant?: "v1" | "v2" } = {}) {
       {saveOffer && session && (
         <SaveAccountDialog
           userId={session}
+          displayName={myName}
           reason="offer"
           onClose={() => {
             markSaveOffered(session);

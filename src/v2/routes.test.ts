@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRoute, routePath, serverOf, type Route } from "./routes";
+import { parseRoute, routePath, serverOf, viaFromSearch, withVia, type Route } from "./routes";
 
 describe("v2 routes (ADR 0021)", () => {
   it("parses the four link shapes", () => {
@@ -39,5 +39,22 @@ describe("v2 routes (ADR 0021)", () => {
     expect(serverOf("!abc:example.org")).toBe("example.org");
     expect(serverOf("#a:b.c:8448")).toBe("b.c:8448");
     expect(serverOf("!roomv12id")).toBeNull();
+  });
+});
+
+describe("via for room version 12 ids (no server part)", () => {
+  const v12 = "!3rGrxSWyhTASQR13v04zc6uCNSlQhRuX3Q-5cqZu-64";
+  it("adds ?via= only to a link whose room id has no server", () => {
+    expect(withVia(`https://p.example/r/${v12}`, v12, "marcade.app")).toBe(`https://p.example/r/${v12}?via=marcade.app`);
+    expect(withVia("https://p.example/r/x", "!old:hs.example", "marcade.app")).toBe("https://p.example/r/x");
+    expect(withVia("https://p.example/r/x", "#a:hs.example", "marcade.app")).toBe("https://p.example/r/x");
+    expect(withVia("https://p.example/r/x", v12, null)).toBe("https://p.example/r/x");
+  });
+  it("keeps other query parameters", () => {
+    expect(withVia(`https://p.example/r/w?by=mira`, v12, "hs")).toBe("https://p.example/r/w?by=mira&via=hs");
+  });
+  it("reads the via servers back from a link", () => {
+    expect(viaFromSearch("?via=a.example&by=x&via=b.example")).toEqual(["a.example", "b.example"]);
+    expect(viaFromSearch("")).toEqual([]);
   });
 });

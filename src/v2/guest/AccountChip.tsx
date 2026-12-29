@@ -33,12 +33,28 @@ export function markSaveOffered(userId: string): void {
   }
 }
 
-export function playerDisplayName(userId: string): string {
+/**
+ * The player's name: the profile's display name when known (it may have been
+ * changed since "Play" picked one, and the dialog kept showing the old local
+ * name), else the name stored at "Play".
+ */
+export function playerDisplayName(userId: string, profileName?: string | null): string {
+  const p = profileName?.trim();
+  if (p) return p;
   return guestInfo()?.userId === userId ? (guestInfo()?.name ?? "You") : "You";
 }
 
 /** The chip for an unsaved player; null for everyone else. */
-export function AccountChip({ userId, onSignOut }: { userId: string; onSignOut(): void }) {
+export function AccountChip({
+  userId,
+  displayName,
+  onSignOut,
+}: {
+  userId: string;
+  /** The profile's display name, if loaded. */
+  displayName?: string | null;
+  onSignOut(): void;
+}) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<null | "save" | "signout">(null);
   const [saved, setSaved] = useState(false);
@@ -50,7 +66,7 @@ export function AccountChip({ userId, onSignOut }: { userId: string; onSignOut()
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   if (saved || !isUnkeptGuest(userId)) return null;
-  const name = playerDisplayName(userId);
+  const name = playerDisplayName(userId, displayName);
   return (
     <span className="v2-chip-wrap" ref={wrap}>
       <button type="button" className="v2-chip" data-testid="v2-name-chip" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -70,6 +86,7 @@ export function AccountChip({ userId, onSignOut }: { userId: string; onSignOut()
       {dialog && (
         <SaveAccountDialog
           userId={userId}
+          displayName={displayName}
           reason={dialog === "signout" ? "signout" : "menu"}
           onSignOutAnyway={onSignOut}
           onClose={(ok) => {
@@ -88,11 +105,14 @@ export function AccountChip({ userId, onSignOut }: { userId: string; onSignOut()
  */
 export function SaveAccountDialog({
   userId,
+  displayName,
   reason,
   onClose,
   onSignOutAnyway,
 }: {
   userId: string;
+  /** The profile's display name, if loaded (see playerDisplayName). */
+  displayName?: string | null;
   reason: "offer" | "menu" | "signout";
   onClose: (saved: boolean) => void;
   onSignOutAnyway?: () => void;
@@ -101,7 +121,7 @@ export function SaveAccountDialog({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState(false);
-  const name = playerDisplayName(userId);
+  const name = playerDisplayName(userId, displayName);
   const localpart = userId.slice(1).split(":")[0];
   const server = userId.split(":").slice(1).join(":");
   const tooShort = pw.length > 0 && pw.length < 10;

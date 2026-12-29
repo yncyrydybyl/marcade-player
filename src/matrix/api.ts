@@ -143,6 +143,38 @@ async function fetchRoomState(
 }
 
 /**
+ * The room's CURRENT state events of one type, for a widget's state read (see
+ * driver.ts newestPerStateKey): all of them when `stateKey` is null, else the one
+ * with that key, if any. Full events (with `room_id`), as the Widget API wants.
+ * Throws when the server does not answer, so the pump can fall back.
+ */
+const stateInFlight = new Map<string, Promise<(StateEvent & { room_id?: string })[]>>();
+
+export async function currentRoomState(
+  s: SessionInfo,
+  roomId: string,
+  eventType: string,
+  stateKey: string | null,
+): Promise<unknown[]> {
+  // A widget starting up reads several types at once: share one /state fetch
+  // while it is in flight (never cached beyond that — reads must be current).
+  const key = `${s.userId} ${roomId}`;
+  let pending = stateInFlight.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const res = await csFetch(s, `/rooms/${encodeURIComponent(roomId)}/state`);
+      if (!res.ok) throw new Error(`room state: ${res.status}`);
+      return (await res.json()) as (StateEvent & { room_id?: string })[];
+    })().finally(() => stateInFlight.delete(key));
+    stateInFlight.set(key, pending);
+  }
+  const all = await pending;
+  return all
+    .filter((e) => e.type === eventType && (stateKey === null || e.state_key === stateKey))
+    .map((e) => (e.room_id ? e : { ...e, room_id: roomId }));
+}
+
+/**
  * MSC4143 RTC transport discovery, for call widgets (Element Call). Newer EC
  * builds ask the hosting client via the `org.matrix.msc4515.get_rtc_transports`
  * widget action and — if the client can't answer — fall back to their OWN app
@@ -510,14 +542,19 @@ export interface ResolvedRoom {
   via: string[];
 }
 
-export async function resolveRoom(s: SessionInfo, idOrAlias: string): Promise<ResolvedRoom> {
+export async function resolveRoom(
+  s: SessionInfo,
+  idOrAlias: string,
+  /** `?via=` servers from the link — the only ones a v12 room id comes with. */
+  viaHints: readonly string[] = [],
+): Promise<ResolvedRoom> {
   const server = (x: string) => {
     const i = x.indexOf(":");
     return i > 0 ? x.slice(i + 1) : "";
   };
   if (!idOrAlias.startsWith("#")) {
-    const sv = server(idOrAlias);
-    return { roomId: idOrAlias, via: sv ? [sv] : [] };
+    const via = [server(idOrAlias), ...viaHints].filter((v, i, a) => v && a.indexOf(v) === i);
+    return { roomId: idOrAlias, via: via.slice(0, 3) };
   }
   const res = await csFetch(s, `/directory/room/${encodeURIComponent(idOrAlias)}`);
   if (!res.ok) throw new Error(`Room ${idOrAlias} was not found (${res.status}).`);
@@ -532,9 +569,20 @@ export async function myMembership(s: SessionInfo, roomId: string): Promise<stri
     s,
     `/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(s.userId)}`,
   );
-  if (!res.ok) return null;
-  const c = (await res.json()) as { membership?: string };
-  return c.membership ?? null;
+  if (res.ok) {
+    const c = (await res.json()) as { membership?: string };
+    if (c.membership) return c.membership;
+  }
+  // The member-state read can fail for a room we ARE in (seen with a room
+  // version 12 id, `!<hash>` without a server part: the page offered "Join" to
+  // members). Before telling a member to join, ask the server which rooms we
+  // are in.
+  const joined = await csFetch(s, "/joined_rooms").catch(() => null);
+  if (joined?.ok) {
+    const { joined_rooms } = (await joined.json()) as { joined_rooms?: string[] };
+    if (joined_rooms?.includes(roomId)) return "join";
+  }
+  return null;
 }
 
 /**

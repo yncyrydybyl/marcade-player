@@ -78,3 +78,14 @@ export function substituteWidgetUrl(
 export function resolveWidgetUrl(rawUrl: string, ctx: TemplateContext): string {
   return substituteWidgetUrl(rawUrl, templateValues(ctx));
 }
+
+/**
+ * The user's language for `$org.matrix.msc2873.client_language`, as a BCP 47 tag
+ * ("de-DE", "en"): the browser's first preferred language. Without it every
+ * widget was told "en", so a German player got English games.
+ */
+export function browserLanguage(nav: { languages?: readonly string[]; language?: string } | undefined =
+  typeof navigator === "undefined" ? undefined : navigator): string {
+  const tag = nav?.languages?.find((l) => typeof l === "string" && l.trim()) ?? nav?.language;
+  return tag?.trim() || "en";
+}
