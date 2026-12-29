@@ -6,7 +6,7 @@
  * the user pastes when adding. `note` flags anything that needs its own hosting.
  */
 
-export type WidgetCategory = "Collaboration" | "Productivity" | "Media" | "Utility";
+export type WidgetCategory = "Collaboration" | "Productivity" | "Media" | "Utility" | "Games";
 
 export interface WidgetApp {
   id: string;
@@ -188,6 +188,13 @@ const STORE_META: Record<string, { emoji: string; category: WidgetCategory }> = 
   "net.nordeck.barcamp": { emoji: "🗂️", category: "Productivity" },
   "de.dtn10.matrix-search": { emoji: "🔎", category: "Utility" },
   "io.element.call": { emoji: "📞", category: "Media" },
+  // Marcade room games (marcade.store entries de.minagawa.<game>)
+  "de.minagawa.honk-hilde": { emoji: "🚚", category: "Games" },
+  "de.minagawa.pollys-secret-word": { emoji: "🦜", category: "Games" },
+  "de.minagawa.bandit-broth": { emoji: "🦝", category: "Games" },
+  "de.minagawa.flump-valley": { emoji: "⛄", category: "Games" },
+  "de.minagawa.kosmo-kiosk": { emoji: "🪐", category: "Games" },
+  "de.minagawa.lock-and-croak": { emoji: "🐸", category: "Games" },
 };
 
 /**
