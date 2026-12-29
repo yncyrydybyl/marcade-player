@@ -5,7 +5,16 @@
  * interpolated into other error messages).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AuthExpiredError, isAuthExpiredError, joinRoom, roomSummaryFromState, type SessionInfo } from "./api";
+import {
+  AuthExpiredError,
+  currentRoomState,
+  isAuthExpiredError,
+  joinRoom,
+  myMembership,
+  resolveRoom,
+  roomSummaryFromState,
+  type SessionInfo,
+} from "./api";
 
 describe("isAuthExpiredError", () => {
   it("recognizes the thrown class", () => {
@@ -126,5 +135,69 @@ describe("roomSummaryFromState — avatars", () => {
       member("@b:x", "join", 3),
     ];
     expect(roomSummaryFromState(events, "!r", ME).avatarUrl).toBeUndefined();
+  });
+});
+
+describe("room version 12 ids (no server part)", () => {
+  const session = { baseUrl: "https://hs.example", userId: "@me:example.org", deviceId: "D", getToken: async () => "tok" } as unknown as SessionInfo;
+  const v12 = "!3rGrxSWyhTASQR13v04zc6uCNSlQhRuX3Q-5cqZu-64";
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("resolveRoom joins through the link's via servers", async () => {
+    expect(await resolveRoom(session, v12, ["blackpony.club"])).toEqual({ roomId: v12, via: ["blackpony.club"] });
+    expect(await resolveRoom(session, "!a:hs.example", ["hs.example", "b"])).toEqual({ roomId: "!a:hs.example", via: ["hs.example", "b"] });
+  });
+
+  it("myMembership asks /joined_rooms before calling a member an outsider", async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url.endsWith("/joined_rooms")
+        ? new Response(JSON.stringify({ joined_rooms: [v12] }), { status: 200 })
+        : new Response('{"errcode":"M_NOT_FOUND"}', { status: 404 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    expect(await myMembership(session, v12)).toBe("join");
+    expect(await myMembership(session, "!other")).toBe(null);
+  });
+
+  it("myMembership uses the member event when it can read it", async () => {
+    const fetch = vi.fn(async () => new Response('{"membership":"invite"}', { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await myMembership(session, v12)).toBe("invite");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("currentRoomState", () => {
+  const session = { baseUrl: "https://hs.example", userId: "@me:example.org", deviceId: "D", getToken: async () => "tok" } as unknown as SessionInfo;
+  afterEach(() => vi.unstubAllGlobals());
+  const state = [
+    { type: "m.room.power_levels", state_key: "", content: { events: { x: 0 } }, room_id: "!r" },
+    { type: "m.room.member", state_key: "@a:x", content: { membership: "join" } },
+    { type: "m.room.member", state_key: "@b:x", content: { membership: "leave" } },
+  ];
+
+  it("returns the current events of one type (all keys, or one), with room_id", async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(state), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const members = await currentRoomState(session, "!r", "m.room.member", null);
+    expect(members.map((e) => (e as { state_key: string }).state_key)).toEqual(["@a:x", "@b:x"]);
+    expect((members[0] as { room_id: string }).room_id).toBe("!r");
+    expect(await currentRoomState(session, "!r", "m.room.member", "@b:x")).toHaveLength(1);
+    expect(await currentRoomState(session, "!r", "m.room.power_levels", "")).toEqual([state[0]]);
+  });
+
+  it("shares one /state fetch between reads in flight", async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(state), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    await Promise.all([
+      currentRoomState(session, "!r", "m.room.member", null),
+      currentRoomState(session, "!r", "m.room.power_levels", ""),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws when the server does not answer, so the pump can fall back", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    await expect(currentRoomState(session, "!r", "m.room.member", null)).rejects.toThrow(/500/);
   });
 });

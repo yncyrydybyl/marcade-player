@@ -140,6 +140,8 @@ export function RoomWidget(props: {
   waitForIframeLoad?: boolean;
   /** MSC4143 transport discovery for call widgets — see driver.ts rtcTransports. */
   rtcTransports?: () => Promise<unknown[]>;
+  /** Current room state for the widget's state reads — see driver.ts readRoomState. */
+  readRoomState?: (eventType: string, stateKey: string | null) => Promise<unknown[]>;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   // Kept in a ref so a changing provider identity (e.g. sessionInfo arriving
@@ -147,6 +149,8 @@ export function RoomWidget(props: {
   // lazily, only when the widget actually asks for transports.
   const rtcTransportsRef = useRef(props.rtcTransports);
   rtcTransportsRef.current = props.rtcTransports;
+  const readRoomStateRef = useRef(props.readRoomState);
+  readRoomStateRef.current = props.readRoomState;
   const origin = widgetOrigin(props.resolvedUrl) ?? "";
   // null = undecided (first pass, deny all + prompt); a Set = the user's decision.
   const [approved, setApproved] = useState<Set<string> | null>(() =>
@@ -237,6 +241,10 @@ export function RoomWidget(props: {
       capabilityExtras: extraCaps,
       onError: (message) => setPumpError(message),
       rtcTransports: () => rtcTransportsRef.current?.() ?? Promise.resolve([]),
+      readRoomState: (type, stateKey) =>
+        readRoomStateRef.current
+          ? readRoomStateRef.current(type, stateKey)
+          : Promise.reject(new Error("no room state reader")),
       onTraffic: (dir, msg) => {
         if (dir === "in") setAlive(true);
         // Per-message work only in debug mode (?debug query or the Settings

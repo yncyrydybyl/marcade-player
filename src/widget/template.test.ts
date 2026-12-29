@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveWidgetUrl, substituteWidgetUrl, templateValues } from "./template";
+import { browserLanguage, resolveWidgetUrl, substituteWidgetUrl, templateValues } from "./template";
 
 const ctx = {
   widgetId: "w1",
@@ -45,5 +45,19 @@ describe("substituteWidgetUrl", () => {
     expect(substituteWidgetUrl("u=$matrix_user_id&x=1", templateValues(ctx))).toContain(
       "&x=1",
     );
+  });
+});
+
+describe("client language and theme", () => {
+  it("passes the user's language and theme into the template", () => {
+    const raw = "https://w.example/?lang=$org.matrix.msc2873.client_language&theme=$org.matrix.msc2873.client_theme";
+    const out = resolveWidgetUrl(raw, { ...ctx, clientLanguage: "de-DE", clientTheme: "light" });
+    expect(out).toBe("https://w.example/?lang=de-DE&theme=light");
+  });
+
+  it("browserLanguage takes the first preferred language, then navigator.language, then en", () => {
+    expect(browserLanguage({ languages: ["de-DE", "en"], language: "en-US" })).toBe("de-DE");
+    expect(browserLanguage({ languages: [], language: "fr" })).toBe("fr");
+    expect(browserLanguage({})).toBe("en");
   });
 });

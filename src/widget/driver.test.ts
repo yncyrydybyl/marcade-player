@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FALLBACK_AFTER_LOAD_MS, FALLBACK_CAP_MS, runWidgetPump } from "./driver";
+import {
+  FALLBACK_AFTER_LOAD_MS,
+  FALLBACK_CAP_MS,
+  STATE_READ_TIMEOUT_MS,
+  newestPerStateKey,
+  runWidgetPump,
+} from "./driver";
 import { capsFromStrings } from "./capabilities";
 import type { Ffi } from "../matrix/ffi";
 
@@ -691,5 +697,187 @@ describe("runWidgetPump pump-vouched capabilities", () => {
     const after = startPump({ approved: new Set(["pump:m.always_on_screen"]) });
     after.fire(aos);
     expect(after.posted.at(-1)!.response).toEqual({ success: true });
+  });
+});
+
+/**
+ * State reads return CURRENT state (problem 1 of the multiplayer tests): the
+ * vendored machine answers `read_events` with a state_key from `/messages`,
+ * newest first, so widgets folding the list in order kept the room's OLDEST
+ * power levels and lost members to their old invite events.
+ */
+describe("runWidgetPump state reads", () => {
+  const winListeners: Record<string, Set<EventListener>> = {};
+  const WIDGET_ORIGIN = "https://widget.example";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    (globalThis as unknown as { window: unknown }).window = {
+      addEventListener: (t: string, fn: EventListener) => (winListeners[t] ??= new Set()).add(fn),
+      removeEventListener: (t: string, fn: EventListener) => winListeners[t]?.delete(fn),
+    };
+  });
+  afterEach(() => {
+    for (const k of Object.keys(winListeners)) delete winListeners[k];
+    delete (globalThis as unknown as { window?: unknown }).window;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const pl = (id: string, level: number) => ({
+    type: "m.room.power_levels",
+    state_key: "",
+    event_id: id,
+    content: { events: { "io.game.progress": level } },
+  });
+  const member = (id: string, who: string, membership: string) => ({
+    type: "m.room.member",
+    state_key: who,
+    event_id: id,
+    content: { membership },
+  });
+  const readReq = (requestId: string, type: string, stateKey: string | true) => ({
+    api: "fromWidget",
+    widgetId: "w",
+    requestId,
+    action: "org.matrix.msc2876.read_events",
+    data: { type, state_key: stateKey, limit: 50 },
+  });
+  const reply = (req: Record<string, unknown>, response: unknown) => JSON.stringify({ ...req, response });
+
+  function startPump(opts: {
+    grants: string[];
+    readRoomState?: (type: string, key: string | null) => Promise<unknown[]>;
+    replies: () => string[];
+  }) {
+    let queue: string[] = [];
+    const driver = {
+      run: vi.fn((_room: unknown, caps: { acquireCapabilities(c: unknown): unknown }) => {
+        caps.acquireCapabilities(capsFromStrings(opts.grants));
+        queue = opts.replies();
+        return new Promise<void>(() => {});
+      }),
+      uniffiDestroy: vi.fn(),
+    };
+    const handle = {
+      send: vi.fn(async () => {}),
+      recv: vi.fn(() =>
+        queue.length > 0 ? Promise.resolve<string | undefined>(queue.shift()) : new Promise<string | undefined>(() => {}),
+      ),
+      uniffiDestroy: vi.fn(),
+    };
+    const ffi = { makeWidgetDriver: vi.fn(() => ({ driver, handle })) } as unknown as Ffi;
+    const posted: Record<string, unknown>[] = [];
+    const contentWindow = { postMessage: vi.fn((data: Record<string, unknown>) => posted.push(data)) };
+    const iframe = { contentWindow, addEventListener: () => {}, removeEventListener: () => {} } as unknown as HTMLIFrameElement;
+    const fire = (data: unknown) =>
+      winListeners.message?.forEach((fn) => fn({ source: contentWindow, origin: WIDGET_ORIGIN, data } as unknown as MessageEvent));
+    // Everything the widget asked for is approved (keys as capabilities.ts builds them).
+    const approved = new Set(
+      opts.grants.map((g) => {
+        const [, arg] = g.split(/:(.*)/s);
+        return `read:state:${arg}`;
+      }),
+    );
+    runWidgetPump({
+      ffi,
+      room: {},
+      widgetId: "w",
+      resolvedUrl: `${WIDGET_ORIGIN}/`,
+      iframe,
+      mode: "strict",
+      approved,
+      readRoomState: opts.readRoomState,
+    });
+    return { fire, posted, handle };
+  }
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+  const PL_CAP = "org.matrix.msc2762.receive.state_event:m.room.power_levels";
+  const events = (m: Record<string, unknown> | undefined) => (m?.response as { events: { event_id: string }[] }).events.map((e) => e.event_id);
+
+  it("swaps the machine's history for the room's current state", async () => {
+    const req = readReq("r1", "m.room.power_levels", "");
+    const current = pl("$new", 0);
+    const readRoomState = vi.fn(async () => [current]);
+    const { fire, posted, handle } = startPump({
+      grants: [PL_CAP],
+      readRoomState,
+      replies: () => [reply(req, { events: [pl("$new", 0), pl("$old", 50)] })],
+    });
+    fire(req);
+    await flush();
+    expect(handle.send).toHaveBeenCalledWith(JSON.stringify(req)); // the machine still checks capabilities
+    expect(readRoomState).toHaveBeenCalledWith("m.room.power_levels", "");
+    expect(events(posted[0])).toEqual(["$new"]);
+  });
+
+  it("asks for every key on state_key: true, and keeps only what the grants allow", async () => {
+    const req = readReq("r2", "m.room.member", true);
+    const readRoomState = vi.fn(async () => [member("$a", "@a:x", "join"), member("$b", "@b:x", "join")]);
+    const { fire, posted } = startPump({
+      grants: ["org.matrix.msc2762.receive.state_event:m.room.member#@a:x"],
+      readRoomState,
+      replies: () => [reply(req, { events: [member("$a", "@a:x", "join")] })],
+    });
+    fire(req);
+    await flush();
+    expect(readRoomState).toHaveBeenCalledWith("m.room.member", null);
+    expect(events(posted[0])).toEqual(["$a"]);
+  });
+
+  it("without a reader, keeps the machine's newest event per key (join beats the older invite)", async () => {
+    const req = readReq("r3", "m.room.member", true);
+    const { fire, posted } = startPump({
+      grants: ["org.matrix.msc2762.receive.state_event:m.room.member"],
+      replies: () => [
+        reply(req, {
+          events: [member("$join", "@b:x", "join"), member("$a", "@a:x", "join"), member("$invite", "@b:x", "invite")],
+        }),
+      ],
+    });
+    fire(req);
+    await flush();
+    expect(events(posted[0])).toEqual(["$join", "$a"]);
+  });
+
+  it("falls back to the newest-per-key list when the reader fails or hangs", async () => {
+    const req = readReq("r4", "m.room.power_levels", "");
+    const { fire, posted } = startPump({
+      grants: [PL_CAP],
+      readRoomState: () => new Promise(() => {}),
+      replies: () => [reply(req, { events: [pl("$new", 0), pl("$old", 50)] })],
+    });
+    fire(req);
+    await vi.advanceTimersByTimeAsync(STATE_READ_TIMEOUT_MS);
+    expect(events(posted[0])).toEqual(["$new"]);
+  });
+
+  it("leaves message reads and refused reads alone", async () => {
+    const msgReq = { ...readReq("r5", "io.game.move", true), data: { type: "io.game.move", limit: 5 } };
+    const refused = readReq("r6", "m.room.power_levels", "");
+    const readRoomState = vi.fn(async () => []);
+    const msgEvents = [{ type: "io.game.move", event_id: "$m2" }, { type: "io.game.move", event_id: "$m1" }];
+    const { fire, posted } = startPump({
+      grants: [PL_CAP],
+      readRoomState,
+      replies: () => [
+        reply(msgReq, { events: msgEvents }),
+        reply(refused, { error: { message: "Not allowed to read state event" } }),
+      ],
+    });
+    fire(msgReq);
+    fire(refused);
+    await flush();
+    expect(readRoomState).not.toHaveBeenCalled();
+    expect(events(posted[0])).toEqual(["$m2", "$m1"]);
+    expect(posted[1]?.response).toEqual({ error: { message: "Not allowed to read state event" } });
+  });
+
+  it("newestPerStateKey keeps non-state events and the first event of each key", () => {
+    expect(newestPerStateKey([pl("$1", 0), { type: "x" }, pl("$2", 1), member("$3", "@a", "join")])).toEqual([
+      pl("$1", 0),
+      { type: "x" },
+      member("$3", "@a", "join"),
+    ]);
   });
 });

@@ -20,7 +20,7 @@ import {
 } from "../matrix/api";
 import type { DiscoveredWidget } from "../widget/discovery";
 import { allApps, appForUrl, matches, sharedApps, type AppTile, type Place } from "./apps";
-import { routePath, type Route } from "./routes";
+import { routePath, serverOf, viaFromSearch, withVia, type Route } from "./routes";
 import { AppGlyph, RoomPicker, ShareDialog, storeIconUrl } from "./ui";
 import { createGuestRoom, GUEST_SERVER, guestErrorText } from "./guest/guest";
 import { isUnkeptGuest } from "./guest/AccountChip";
@@ -43,8 +43,10 @@ export interface V2Props {
   onSignInWithMatrix: () => void;
 }
 
-export function linkFor(r: Route): string {
-  return window.location.origin + routePath(r);
+/** The shareable link for a route; `via` is the sharer's server (see withVia). */
+export function linkFor(r: Route, via?: string | null): string {
+  const url = window.location.origin + routePath(r);
+  return "room" in r ? withVia(url, r.room, via) : url;
 }
 
 function useCatalog(): { catalog: WidgetApp[]; loading: boolean } {
@@ -390,20 +392,27 @@ function RoomPage({
   const fail = (e: unknown) =>
     setSt(e instanceof MatrixOnlyRoomError ? { s: "matrix-only" } : { s: "error", msg: String((e as Error)?.message ?? e) });
 
-  const load = async (s: SessionInfo) => {
-    const { roomId, via } = await resolveRoom(s, roomRef);
+  // Bumped per load: a load that a newer one (another route) replaced must not act.
+  // Leaving an app mounts this page while the route still names the app; without
+  // this the stale load reopened the app the user had just left.
+  const loadSeq = useRef(0);
+  const load = async (s: SessionInfo, seq = ++loadSeq.current) => {
+    const live = () => seq === loadSeq.current;
+    const { roomId, via } = await resolveRoom(s, roomRef, viaFromSearch(window.location.search));
     const m = await myMembership(s, roomId);
+    if (!live()) return;
     if (m !== "join") {
       // Someone who just tapped "Play" on an invite link must not get a second button
       // (ADR 0035 amd. 2, A1 → A3): join straight away.
       if (isUnkeptGuest(s.userId) && !autoJoined.current) {
         autoJoined.current = true;
         await joinVia(s, roomId, via);
-        return load(s);
+        return load(s, seq);
       }
       return setSt({ s: "outside", roomId, via, invited: m === "invite" });
     }
     const [widgets, name] = await Promise.all([fetchRoomWidgets(s, roomId), fetchRoomName(s, roomId)]);
+    if (!live()) return;
     setSt({ s: "member", roomId, name, widgets });
     if (widgetId && !autoOpened.current) {
       autoOpened.current = true;
@@ -415,7 +424,12 @@ function RoomPage({
 
   useEffect(() => {
     if (!session) return;
-    load(session).catch(fail);
+    const seq = ++loadSeq.current;
+    load(session, seq).catch((e) => seq === loadSeq.current && fail(e));
+    return () => {
+      // Unmount or a new route: whatever this load still has in flight is stale.
+      if (loadSeq.current === seq) loadSeq.current++;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, roomRef, widgetId]);
 
@@ -494,7 +508,7 @@ function RoomPage({
             <button
               type="button"
               className="mc-btn mc-btn-secondary mc-btn-inline"
-              onClick={() => setSharing({ url: linkFor({ kind: "room", room: roomRef }), title: st.name })}
+              onClick={() => setSharing({ url: linkFor({ kind: "room", room: roomRef }, session && serverOf(session.userId)), title: st.name })}
             >
               Share room
             </button>
@@ -515,7 +529,7 @@ function RoomPage({
                     className="v2-tile-more"
                     aria-label={`Share ${name}`}
                     title="Share a link that opens this app"
-                    onClick={() => setSharing({ url: linkFor({ kind: "widget", room: roomRef, widgetId: w.widgetId }), title: name })}
+                    onClick={() => setSharing({ url: linkFor({ kind: "widget", room: roomRef, widgetId: w.widgetId }, session && serverOf(session.userId)), title: name })}
                   >
                     ↗
                   </button>
