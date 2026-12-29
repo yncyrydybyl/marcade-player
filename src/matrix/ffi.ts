@@ -63,15 +63,41 @@ interface BindingsEntry extends Ffi {
 }
 
 let initialized = false;
+let loading: Promise<Ffi> | null = null;
+
+/** Waits between attempts of {@link loadFfi}. */
+export const FFI_RETRY_DELAYS_MS = [500, 2_000] as const;
+
+/**
+ * Run `load`, retrying after each of `delays` when it fails. Loading the engine
+ * is a chunk fetch plus a ~MB wasm fetch: one dropped request ("Failed to
+ * fetch") used to leave the Player without its engine until a reload.
+ */
+export async function withRetries<T>(
+  load: () => Promise<T>,
+  delays: readonly number[] = FFI_RETRY_DELAYS_MS,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await load();
+    } catch (e) {
+      if (attempt >= delays.length) throw e;
+      await sleep(delays[attempt]!);
+    }
+  }
+}
 
 /**
  * Load + initialize the generated bindings (loads the wasm, initializes each
  * crate exactly once), then return the FFI surface. Kept async with a variable
  * specifier so tsc does not statically resolve the alias and vitest/node never
- * pull the wasm; the app and Playwright load it for real.
+ * pull the wasm; the app and Playwright load it for real. Concurrent callers
+ * share one load; a failed load is retried (see withRetries) and, if it still
+ * fails, the next call starts over.
  */
-export async function loadFfi(): Promise<Ffi> {
-  try {
+export function loadFfi(): Promise<Ffi> {
+  loading ??= withRetries(async () => {
     // Static specifier so Vite resolves the `@bindings` alias and bundles the
     // wasm as a lazy chunk; the ambient module in src/bindings.d.ts satisfies tsc.
     const mod = (await import("@bindings")) as unknown as BindingsEntry;
@@ -79,11 +105,17 @@ export async function loadFfi(): Promise<Ffi> {
       await mod.uniffiInitAsync();
       initialized = true;
     }
-    return mod;
-  } catch (e) {
+    return mod as Ffi;
+  }).catch((e) => {
+    loading = null;
+    // The build hint only helps a developer; in production the cause is the
+    // network (seen: "Failed to fetch" while the machine was out of resources).
     throw new Error(
-      "rust-sdk WASM bindings failed to load — build them with `yarn --cwd vendor bindings` (Step 1). " +
+      (import.meta.env?.DEV
+        ? "rust-sdk WASM bindings failed to load — build them with `yarn --cwd vendor bindings` (Step 1). "
+        : "The Marcade engine could not be downloaded. Check your connection and reload the page. ") +
         `Underlying: ${String(e)}`,
     );
-  }
+  });
+  return loading;
 }
