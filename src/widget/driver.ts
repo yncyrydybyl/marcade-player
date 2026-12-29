@@ -122,6 +122,57 @@ export interface WidgetPumpOptions {
    * capability strings it sent; the pump has already acked the request.
    */
   onCapabilitiesRenegotiated?: (capabilities: string[]) => void;
+  /**
+   * The room's CURRENT state for one event type: every entry when `stateKey` is
+   * null, else just that key's (or none). See {@link currentStateReads}: the
+   * vendored machine answers state reads from the timeline instead.
+   */
+  readRoomState?: (eventType: string, stateKey: string | null) => Promise<unknown[]>;
+}
+
+/** Give up on {@link WidgetPumpOptions.readRoomState} after this long (then de-duplicate). */
+export const STATE_READ_TIMEOUT_MS = 8_000;
+
+const READ_EVENTS = "org.matrix.msc2876.read_events";
+
+/**
+ * State reads must return the room's CURRENT state — one event per (type,
+ * state_key) — not its history. The vendored 0.18 machine answers
+ * `read_events` with a `state_key` from `MatrixDriver::read_events`, i.e.
+ * `/messages` backwards (newest first), so a widget gets every power-levels
+ * event the room ever had, and join + the older invite for each member. Widgets
+ * that fold the list in order end up with the OLDEST value (stale power levels,
+ * members removed again by their old invite). Element answers these reads from
+ * current room state (`readRoomState`), and so does the pump: the request still
+ * goes through the machine (its capability check stays the one chokepoint), and
+ * the pump swaps the events in a SUCCESSFUL reply for the current state, kept
+ * to what the granted read capabilities allow. Without a provider, or when it
+ * fails, the machine's own list is cut down to its newest event per key.
+ *
+ * Proper fix, upstream of this shim: in machine/mod.rs `process_read_event_request`,
+ * send a `driver_req::ReadStateRequest` (MatrixDriver::read_state, current state)
+ * when `request.state_key` is Some, instead of a `ReadEventsRequest`.
+ */
+export function newestPerStateKey(events: readonly unknown[]): unknown[] {
+  const seen = new Set<string>();
+  const out: unknown[] = [];
+  for (const e of events) {
+    const ev = e as { type?: unknown; state_key?: unknown } | null;
+    if (typeof ev?.type !== "string" || typeof ev.state_key !== "string") {
+      out.push(e);
+      continue;
+    }
+    const k = JSON.stringify([ev.type, ev.state_key]);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(e);
+  }
+  return out;
+}
+
+/** May the widget read this state event, given the granted capability keys? */
+export function stateReadAllowed(granted: ReadonlySet<string>, type: string, stateKey: string): boolean {
+  return granted.has(`read:state:${type}`) || granted.has(`read:state:${type}#${stateKey}`);
 }
 
 /** What {@link runWidgetPump} hands back to its caller. */
@@ -184,6 +235,10 @@ export function runWidgetPump(opts: WidgetPumpOptions): WidgetPump {
   let started = false;
   // Pump-vouched capabilities the widget asked for (see PUMP_CAPABILITIES).
   let pumpCaps: RequestedCapability[] = [];
+  // Read capability keys handed to the machine (see stateReadAllowed).
+  let grantedKeys: ReadonlySet<string> = NONE;
+  // In-flight state reads by request id: their replies get current state.
+  const stateReads = new Map<string, { type: string; stateKey: string | null }>();
   // Aborts the rust driver's run() on teardown so a React StrictMode remount
   // (dev double-invoke of the effect) doesn't leave the first driver running —
   // two live drivers over one iframe was the "FnOnce called more than once"
@@ -331,6 +386,13 @@ export function runWidgetPump(opts: WidgetPumpOptions): WidgetPump {
       pumpAnswer(ALWAYS_ON_SCREEN_CAPABILITY, () => ({ success: true }));
       return;
     }
+    // A state read: remember it, so its reply can carry current state.
+    if (msg?.api === "fromWidget" && msg.action === READ_EVENTS && msg.requestId) {
+      const d = (event.data as { data?: { type?: unknown; state_key?: unknown } }).data;
+      if (typeof d?.type === "string" && (typeof d.state_key === "string" || d.state_key === true)) {
+        stateReads.set(msg.requestId, { type: d.type, stateKey: d.state_key === true ? null : d.state_key });
+      }
+    }
     // Widget-supplied data: JSON.stringify can throw (circular/BigInt) and
     // handle.send can reject — neither may kill the window message listener.
     try {
@@ -375,6 +437,20 @@ export function runWidgetPump(opts: WidgetPumpOptions): WidgetPump {
               if (granted && Array.isArray(data?.approved) && !data.approved.includes(raw)) data.approved.push(raw);
             }
           }
+          if (
+            parsed?.api === "fromWidget" &&
+            parsed.action === READ_EVENTS &&
+            typeof parsed.requestId === "string" &&
+            stateReads.has(parsed.requestId)
+          ) {
+            const read = stateReads.get(parsed.requestId)!;
+            stateReads.delete(parsed.requestId);
+            const response = parsed.response as { events?: unknown[] } | undefined;
+            if (Array.isArray(response?.events)) {
+              response.events = await currentState(read, response.events);
+              if (stopped) return;
+            }
+          }
           opts.onTraffic?.("out", parsed);
           iframe.contentWindow?.postMessage(parsed, target);
         } catch {
@@ -383,6 +459,37 @@ export function runWidgetPump(opts: WidgetPumpOptions): WidgetPump {
       }
     } catch {
       // recv() rejected — typically the handle was torn down on dispose. Quiet.
+    }
+  };
+
+  // See newestPerStateKey: current state for a state read the machine allowed.
+  const currentState = async (
+    read: { type: string; stateKey: string | null },
+    fromMachine: unknown[],
+  ): Promise<unknown[]> => {
+    if (!opts.readRoomState) return newestPerStateKey(fromMachine);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const events = await Promise.race([
+        opts.readRoomState(read.type, read.stateKey),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("state read timed out")), STATE_READ_TIMEOUT_MS);
+        }),
+      ]);
+      return events.filter((e) => {
+        const ev = e as { type?: unknown; state_key?: unknown } | null;
+        return (
+          ev?.type === read.type &&
+          typeof ev.state_key === "string" &&
+          (read.stateKey === null || ev.state_key === read.stateKey) &&
+          stateReadAllowed(grantedKeys, ev.type, ev.state_key)
+        );
+      });
+    } catch (e) {
+      opts.onTraffic?.("dropped", { reason: `current state read failed: ${String(e)}` });
+      return newestPerStateKey(fromMachine);
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -398,11 +505,13 @@ export function runWidgetPump(opts: WidgetPumpOptions): WidgetPump {
     const caps = opts.capabilityExtras ? mergeCaps(asked, opts.capabilityExtras) : asked;
     opts.onCapabilitiesRequested?.([...listRequestedCapabilities(asked), ...pumpCaps]);
     if (mode === "probe") {
-      opts.onCapabilitiesGranted?.(allCapabilityKeys(caps));
+      grantedKeys = allCapabilityKeys(caps);
+      opts.onCapabilitiesGranted?.(grantedKeys);
       return caps; // grant all, caller logs (post-M1)
     }
     const granted = filterCapabilities(caps, opts.approved ?? NONE);
-    opts.onCapabilitiesGranted?.(allCapabilityKeys(granted));
+    grantedKeys = allCapabilityKeys(granted);
+    opts.onCapabilitiesGranted?.(grantedKeys);
     return granted;
   };
 
